@@ -326,10 +326,10 @@ struct AccessibilityManagerTests {
     }
 
     @Test
-    func deepestNodeNoChildren() throws {
+    func deepestNodeNoChildren() {
         let result = AccessibilityManager.deepestNode(in: simpleTree, x: 120, y: 110)
         #expect(result != nil)
-        #expect(try #require(result?.children.isEmpty))
+        #expect(result?.children.isEmpty == true)
     }
 
     @Test

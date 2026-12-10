@@ -8,23 +8,23 @@ struct PeekErrorTests {
     // MARK: - Error Description Tests
 
     @Test
-    func windowNotFoundDescription() throws {
+    func windowNotFoundDescription() {
         let error = PeekError.windowNotFound(12345)
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("12345")))
-        #expect(try #require(description?.contains("window")))
-        #expect(try #require(description?.contains("peek apps")))
+        #expect(description?.contains("12345") == true)
+        #expect(description?.contains("window") == true)
+        #expect(description?.contains("peek apps") == true)
     }
 
     @Test
-    func accessibilityNotTrustedDescription() throws {
+    func accessibilityNotTrustedDescription() {
         let error = PeekError.accessibilityNotTrusted
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("Accessibility")))
-        #expect(try #require(description?.contains("permission")))
-        #expect(try #require(description?.contains("System Settings")))
+        #expect(description?.contains("Accessibility") == true)
+        #expect(description?.contains("permission") == true)
+        #expect(description?.contains("System Settings") == true)
     }
 
     @Test
@@ -36,36 +36,36 @@ struct PeekErrorTests {
     }
 
     @Test
-    func failedToWriteDescription() throws {
+    func failedToWriteDescription() {
         let testPath = "/tmp/test.png"
         let error = PeekError.failedToWrite(testPath)
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains(testPath)))
-        #expect(try #require(description?.contains("Failed to write")))
+        #expect(description?.contains(testPath) == true)
+        #expect(description?.contains("Failed to write") == true)
     }
 
     @Test
-    func elementNotFoundDescription() throws {
+    func elementNotFoundDescription() {
         let error = PeekError.elementNotFound
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("element")))
-        #expect(try #require(description?.contains("found")))
+        #expect(description?.contains("element") == true)
+        #expect(description?.contains("found") == true)
     }
 
     @Test
-    func actionFailedDescription() throws {
+    func actionFailedDescription() {
         let error = PeekError.actionFailed("Press", .actionUnsupported)
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("Press")))
-        #expect(try #require(description?.contains("action")))
-        #expect(try #require(description?.contains("not supported")))
+        #expect(description?.contains("Press") == true)
+        #expect(description?.contains("action") == true)
+        #expect(description?.contains("not supported") == true)
     }
 
     @Test
-    func actionFailedDifferentErrors() throws {
+    func actionFailedDifferentErrors() {
         let testCases: [(String, AXError, String)] = [
             ("Press", .actionUnsupported, "not supported"),
             ("Confirm", .cannotComplete, "cannot complete"),
@@ -77,75 +77,75 @@ struct PeekErrorTests {
             let error = PeekError.actionFailed(action, axError)
             let description = error.errorDescription
             #expect(description != nil)
-            #expect(try #require(description?.contains(action)))
-            #expect(try #require(description?.localizedCaseInsensitiveContains(expectedFragment)))
+            #expect(description?.contains(action) == true)
+            #expect(description?.localizedCaseInsensitiveContains(expectedFragment) == true)
         }
     }
 
     @Test
-    func noMenuBarDescription() throws {
+    func noMenuBarDescription() {
         let error = PeekError.noMenuBar(54321)
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("54321")))
-        #expect(try #require(description?.contains("menu bar")))
+        #expect(description?.contains("54321") == true)
+        #expect(description?.contains("menu bar") == true)
     }
 
     @Test
-    func menuItemNotFoundDescription() throws {
+    func menuItemNotFoundDescription() {
         let error = PeekError.menuItemNotFound("File > Open")
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("File > Open")))
-        #expect(try #require(description?.contains("menu item")))
+        #expect(description?.contains("File > Open") == true)
+        #expect(description?.contains("menu item") == true)
     }
 
     @Test
-    func screenCaptureNotGrantedDescription() throws {
+    func screenCaptureNotGrantedDescription() {
         let error = PeekError.screenCaptureNotGranted
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("Screen Recording")))
-        #expect(try #require(description?.contains("permission")))
-        #expect(try #require(description?.contains("System Settings")))
+        #expect(description?.contains("Screen Recording") == true)
+        #expect(description?.contains("permission") == true)
+        #expect(description?.contains("System Settings") == true)
     }
 
     @Test
-    func invalidCropRegionDescription() throws {
+    func invalidCropRegionDescription() {
         let error = PeekError.invalidCropRegion
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("Crop")))
-        #expect(try #require(description?.contains("outside")))
-        #expect(try #require(description?.contains("bounds")))
+        #expect(description?.contains("Crop") == true)
+        #expect(description?.contains("outside") == true)
+        #expect(description?.contains("bounds") == true)
     }
 
     @Test
-    func captureFailedDescription() throws {
+    func captureFailedDescription() {
         let error = PeekError.captureFailed
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.localizedCaseInsensitiveContains("capture")))
-        #expect(try #require(description?.contains("peek apps")))
+        #expect(description?.localizedCaseInsensitiveContains("capture") == true)
+        #expect(description?.contains("peek apps") == true)
     }
 
     @Test
-    func noCapturableWindowDescription() throws {
+    func noCapturableWindowDescription() {
         let error = PeekError.noCapturableWindow
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("no standard windows")))
-        #expect(try #require(description?.contains("--include-panels")))
-        #expect(try #require(description?.contains("window ID")))
+        #expect(description?.contains("no standard windows") == true)
+        #expect(description?.contains("--include-panels") == true)
+        #expect(description?.contains("window ID") == true)
     }
 
     @Test
-    func encodingFailedDescription() throws {
+    func encodingFailedDescription() {
         let error = PeekError.encodingFailed
         let description = error.errorDescription
         #expect(description != nil)
-        #expect(try #require(description?.contains("encode")))
-        #expect(try #require(description?.contains("JSON")))
+        #expect(description?.contains("encode") == true)
+        #expect(description?.contains("JSON") == true)
     }
 
     @Test
@@ -219,7 +219,7 @@ struct PeekErrorTests {
     // MARK: - All Errors Have Descriptions
 
     @Test
-    func allErrorsHaveDescriptions() throws {
+    func allErrorsHaveDescriptions() {
         let errors: [PeekError] = [
             .windowNotFound(123),
             .accessibilityNotTrusted,
@@ -244,7 +244,7 @@ struct PeekErrorTests {
         for error in errors {
             let description = error.errorDescription
             #expect(description != nil, "Error \(error) should have a description")
-            #expect(try !#require(description?.isEmpty), "Error \(error) description should not be empty")
+            #expect(description?.isEmpty == false, "Error \(error) description should not be empty")
         }
     }
 
