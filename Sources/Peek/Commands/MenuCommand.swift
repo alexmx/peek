@@ -68,43 +68,7 @@ struct MenuCommand: AsyncParsableCommand {
         }
 
         try emit(tree, as: format) {
-            printMenu(tree)
-        }
-    }
-
-    private func printMenu(_ node: MenuNode) {
-        for item in node.children {
-            printMenuItem(item, depth: 0)
-        }
-    }
-
-    private func printMenuItem(_ node: MenuNode, depth: Int) {
-        if node.role == "Menu" {
-            for child in node.children {
-                printMenuItem(child, depth: depth)
-            }
-            return
-        }
-
-        let indent = String(repeating: "  ", count: depth)
-
-        if node.title.isEmpty, node.role == "MenuItem" {
-            print("\(indent)---")
-            return
-        }
-
-        guard !node.title.isEmpty else { return }
-
-        var line = "\(indent)\(node.title)"
-        if !node.enabled { line += "  (disabled)" }
-        if let shortcut = node.shortcut { line += "  \(shortcut)" }
-        if !node.children.isEmpty, node.role != "MenuBarItem" {
-            line += "  >"
-        }
-        print(line)
-
-        for child in node.children {
-            printMenuItem(child, depth: depth + 1)
+            tree.textLines().forEach { print($0) }
         }
     }
 }

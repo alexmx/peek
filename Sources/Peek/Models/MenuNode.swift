@@ -58,3 +58,30 @@ struct MenuNode: Encodable {
         )
     }
 }
+
+// MARK: - Text Rendering
+
+extension MenuNode {
+    /// The indented text listing of this node's descendants (the node itself is the
+    /// container — a menu bar or a scoped submenu — and isn't listed).
+    func textLines() -> [String] {
+        children.flatMap { $0.lines(depth: 0) }
+    }
+
+    private func lines(depth: Int) -> [String] {
+        let indent = String(repeating: "  ", count: depth)
+
+        guard !title.isEmpty else {
+            if role == "MenuItem" { return ["\(indent)---"] }
+            // An untitled container (an AXMenu, the AXGroup around a status item, a status
+            // item with no label) adds no line of its own; its children take its place.
+            return children.flatMap { $0.lines(depth: depth) }
+        }
+
+        var line = "\(indent)\(title)"
+        if !enabled { line += "  (disabled)" }
+        if let shortcut { line += "  \(shortcut)" }
+        if !children.isEmpty, role != "MenuBarItem" { line += "  >" }
+        return [line] + children.flatMap { $0.lines(depth: depth + 1) }
+    }
+}

@@ -332,4 +332,43 @@ struct MenuNodeTests {
         #expect(result.title == "文件 📁")
         #expect(result.path == "菜单 > 文件 📁")
     }
+
+    // MARK: - textLines() Tests
+
+    private func item(_ title: String, role: String = "MenuItem", _ children: [MenuNode] = []) -> MenuNode {
+        MenuNode(title: title, role: role, enabled: true, shortcut: nil, children: children)
+    }
+
+    @Test
+    func textLinesIndentsSubmenusAndMarksSeparators() {
+        let bar = item("", role: "MenuBar", [
+            item("File", role: "MenuBarItem", [
+                item("", role: "Menu", [
+                    item("New"),
+                    item(""),
+                    item("Open Recent", [item("", role: "Menu", [item("Clear Menu")])])
+                ])
+            ])
+        ])
+        #expect(bar.textLines() == ["File", "  New", "  ---", "  Open Recent  >", "    Clear Menu"])
+    }
+
+    @Test
+    func textLinesKeepsItemsInsideUntitledWrappers() {
+        // macOS 27's MenuBarAgent wraps each system status item in an untitled AXGroup.
+        let bar = item("Menu Extras", role: "MenuBar", [
+            item("", role: "Group", [item("Sound", role: "MenuBarItem")]),
+            item("", role: "Group", [item("Clock", role: "MenuBarItem")]),
+            item("Show Hidden Menu Bar Items", role: "Button")
+        ])
+        #expect(bar.textLines() == ["Sound", "Clock", "Show Hidden Menu Bar Items"])
+    }
+
+    @Test
+    func textLinesShowsTheMenuOfAnUntitledStatusItem() {
+        let bar = item("", role: "MenuBar", [
+            item("", role: "MenuBarItem", [item("", role: "Menu", [item("Lock"), item("Quit")])])
+        ])
+        #expect(bar.textLines() == ["Lock", "Quit"])
+    }
 }
