@@ -52,7 +52,7 @@ enum PeekError: LocalizedError {
         case .noMenuBar(let pid):
             "No menu bar found for process \(pid)."
         case .noExtrasMenuBar(let pid):
-            "No status-item (menu bar extra) menu found for process \(pid). The app may expose no NSStatusItem, or its status item uses a custom view with no accessibility — locate it visually and drive it with coordinate clicks."
+            "No status-item (menu bar extra) menu found for process \(pid). The app may expose no NSStatusItem, or its status item uses a custom view with no accessibility — locate it visually and drive it with coordinate clicks. On macOS 27 the system extras (Wi-Fi, Sound, Clock, Control Center) belong to MenuBarAgent — target it with --app MenuBarAgent."
         case .menuItemNotFound(let title):
             "No enabled menu item matching '\(title)' found. Items hidden via NSMenuItem.isHidden=true (e.g. Safari's per-tab ⌘1-9) are filtered out by macOS Accessibility and won't appear here — if you know the shortcut, send it directly with peek_key."
         case .screenCaptureNotGranted:

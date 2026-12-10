@@ -24,6 +24,24 @@ struct MenuBarManagerTests {
         #expect(MenuBarManager.pathSegments("Clear Menu") == ["Clear Menu"])
     }
 
+    // MARK: - isMenuEntry() Tests
+
+    @Test
+    func menuItemsAreEntriesInEitherBar() {
+        #expect(MenuBarManager.isMenuEntry(role: "MenuItem", extras: false))
+        #expect(MenuBarManager.isMenuEntry(role: "MenuItem", extras: true))
+    }
+
+    @Test
+    func topLevelStatusItemsAreEntriesOnlyAmongExtras() {
+        // MenuBarItem: an NSStatusItem. Button: an item macOS 27's MenuBarAgent hosts.
+        for role in ["MenuBarItem", "Button"] {
+            #expect(MenuBarManager.isMenuEntry(role: role, extras: true))
+            #expect(!MenuBarManager.isMenuEntry(role: role, extras: false))
+        }
+        #expect(!MenuBarManager.isMenuEntry(role: "Group", extras: true))
+    }
+
     // MARK: - clickMatch() Tests
 
     @Test

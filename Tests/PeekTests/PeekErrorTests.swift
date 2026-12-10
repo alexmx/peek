@@ -307,4 +307,11 @@ struct PeekErrorTests {
         #expect(description.contains("Ghostty"))
         #expect(description.contains("window_id"))
     }
+
+    @Test
+    func noExtrasMenuBarPointsAtMenuBarAgent() throws {
+        let description = try #require(PeekError.noExtrasMenuBar(631).errorDescription)
+        #expect(description.contains("631"))
+        #expect(description.contains("MenuBarAgent"))
+    }
 }

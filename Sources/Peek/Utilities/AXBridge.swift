@@ -54,6 +54,13 @@ enum AXBridge {
         return children
     }
 
+    /// The process that owns an element — not always the app whose tree it was reached
+    /// through (macOS 27's MenuBarAgent hosts other apps' status items in its window).
+    static func pid(of element: AXUIElement) -> pid_t? {
+        var pid: pid_t = 0
+        return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+    }
+
     /// Extract a CGRect from an AXValue ref, if it is one.
     private static func cgRect(from raw: CFTypeRef) -> CGRect? {
         guard CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }

@@ -29,35 +29,69 @@ enum AccessibilityManager {
 
     /// Get the main menu bar element for an application, activating if needed.
     static func menuBar(pid: pid_t) throws -> AXUIElement {
-        try menuBarElement(pid: pid, attribute: kAXMenuBarAttribute, missing: PeekError.noMenuBar(pid))
-    }
-
-    /// Get the "extras" menu bar — the status-item bar hosting NSStatusItem /
-    /// SwiftUI MenuBarExtra items. Lives on the app's AXApplication under a separate
-    /// attribute from the main menu bar, so it needs its own fetch.
-    static func extrasMenuBar(pid: pid_t) throws -> AXUIElement {
-        try menuBarElement(pid: pid, attribute: kAXExtrasMenuBarAttribute, missing: PeekError.noExtrasMenuBar(pid))
-    }
-
-    /// Copy a menu-bar-style attribute off the AXApplication, activating and
-    /// retrying if the first fetch fails.
-    private static func menuBarElement(
-        pid: pid_t,
-        attribute: String,
-        missing: @autoclosure () -> PeekError
-    ) throws -> AXUIElement {
         try PermissionManager.requireAccessibility()
 
         let app = AXBridge.application(pid: pid)
-        let bar: AXUIElement? = retryAfterActivating(pid: pid) {
-            var ref: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(app, attribute as CFString, &ref) == .success,
-                  let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-            // swiftlint:disable:next force_cast
-            return (ref as! AXUIElement)
-        }
-        guard let bar else { throw missing() }
+        guard let bar = retryAfterActivating(pid: pid, fetch: { elementAttribute(kAXMenuBarAttribute, of: app) })
+        else { throw PeekError.noMenuBar(pid) }
         return bar
+    }
+
+    /// An app's top-level status items (NSStatusItem / SwiftUI MenuBarExtra), activating if
+    /// needed. Normally the children of the "extras" menu bar on its AXApplication. On
+    /// macOS 27 an app whose item has no extras bar of its own is still reachable through
+    /// MenuBarAgent — see `hostedStatusItems`. Throws `noExtrasMenuBar` when neither turns
+    /// anything up.
+    static func statusItems(pid: pid_t) throws -> [AXUIElement] {
+        try PermissionManager.requireAccessibility()
+
+        let app = AXBridge.application(pid: pid)
+        let items: [AXUIElement]? = retryAfterActivating(pid: pid) {
+            if let bar = elementAttribute(kAXExtrasMenuBarAttribute, of: app) {
+                return AXBridge.children(of: bar) ?? []
+            }
+            let hosted = hostedStatusItems(pid: pid)
+            return hosted.isEmpty ? nil : hosted
+        }
+        guard let items else { throw PeekError.noExtrasMenuBar(pid) }
+        return items
+    }
+
+    private static let menuBarAgentBundleID = "com.apple.MenuBarAgent"
+
+    /// How far below MenuBarAgent's AXApplication a hosted status item can sit
+    /// (window > group > group > item, with headroom).
+    private static let hostedStatusItemMaxDepth = 6
+
+    /// macOS 27 draws every status item inside MenuBarAgent's menu-bar window. The item's
+    /// element there still belongs to the app that created it, so the ones owned by `pid`
+    /// are that app's status items. Empty before macOS 27 (no MenuBarAgent).
+    private static func hostedStatusItems(pid: pid_t) -> [AXUIElement] {
+        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: menuBarAgentBundleID).first,
+              agent.processIdentifier != pid else { return [] }
+
+        var items: [AXUIElement] = []
+        func collect(below element: AXUIElement, depth: Int) {
+            guard depth < hostedStatusItemMaxDepth else { return }
+            for child in AXBridge.children(of: element) ?? [] {
+                if AXBridge.pid(of: child) != pid {
+                    collect(below: child, depth: depth + 1)
+                } else if AXBridge.role(of: child) != "Application" {
+                    // An item with no accessible view surfaces as the app's own AXApplication.
+                    items.append(child)
+                }
+            }
+        }
+        collect(below: AXBridge.application(pid: agent.processIdentifier), depth: 0)
+        return items
+    }
+
+    private static func elementAttribute(_ attribute: String, of element: AXUIElement) -> AXUIElement? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success,
+              let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+        // swiftlint:disable:next force_cast
+        return (ref as! AXUIElement)
     }
 
     /// Run `fetch`; if it fails — typically because the app is on another Space and its

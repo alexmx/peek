@@ -4,17 +4,19 @@ import Foundation
 enum MenuBarManager {
     private static let maxDepth = 20
 
-    /// Resolve the requested menu-bar root: the main bar, or the status-item
-    /// "extras" bar (NSStatusItem / SwiftUI MenuBarExtra) when `extras` is set.
-    private static func root(pid: pid_t, extras: Bool) throws -> AXUIElement {
-        extras
-            ? try AccessibilityManager.extrasMenuBar(pid: pid)
-            : try AccessibilityManager.menuBar(pid: pid)
+    /// The top-level elements of the requested bar: the main menu bar's menus, or — when
+    /// `extras` is set — the app's status items (NSStatusItem / SwiftUI MenuBarExtra).
+    private static func topLevel(pid: pid_t, extras: Bool) throws -> [AXUIElement] {
+        if extras { return try AccessibilityManager.statusItems(pid: pid) }
+        return try AXBridge.children(of: AccessibilityManager.menuBar(pid: pid)) ?? []
     }
 
     static func menuBar(pid: pid_t, extras: Bool = false) throws -> MenuNode {
-        let menuBarEl = try root(pid: pid, extras: extras)
-        return buildMenuNode(from: menuBarEl)
+        let items = try topLevel(pid: pid, extras: extras)
+        return MenuNode(
+            title: "", role: "MenuBar", enabled: true, shortcut: nil,
+            children: items.map { buildMenuNode(from: $0, depth: 1) }
+        )
     }
 
     /// Return the subtree at the given path (segments separated by ">"), so callers
@@ -22,8 +24,10 @@ enum MenuBarManager {
     /// instead of dumping the entire menu bar. Throws `menuItemNotFound` if no node
     /// along the path matches.
     static func menuSubtree(pid: pid_t, path: String, extras: Bool = false) throws -> MenuNode {
-        let menuBarEl = try root(pid: pid, extras: extras)
-        guard let element = findElementByPath(in: menuBarEl, segments: pathSegments(path), depth: 0) else {
+        let segments = pathSegments(path)
+        guard !segments.isEmpty else { return try menuBar(pid: pid, extras: extras) }
+        let items = try topLevel(pid: pid, extras: extras)
+        guard let element = findElementByPath(among: items, segments: segments, depth: 0) else {
             throw PeekError.menuItemNotFound(path)
         }
         return buildMenuNode(from: element)
@@ -37,9 +41,10 @@ enum MenuBarManager {
 
     /// Search for menu items matching a title (case-insensitive substring).
     static func findMenuItems(pid: pid_t, title: String, extras: Bool = false) throws -> [MenuNode] {
-        let menuBarEl = try root(pid: pid, extras: extras)
         var results: [MenuNode] = []
-        searchMenuElements(in: menuBarEl, title: title, path: [], depth: 0, extras: extras, results: &results)
+        for item in try topLevel(pid: pid, extras: extras) {
+            searchMenuElements(in: item, title: title, path: [], depth: 0, extras: extras, results: &results)
+        }
         guard !results.isEmpty else {
             throw PeekError.menuItemNotFound(title)
         }
@@ -49,14 +54,16 @@ enum MenuBarManager {
     /// Best display label for a menu element: AXTitle, falling back to AXDescription.
     /// Status items commonly expose their label only via description.
     private static func menuLabel(_ node: AXNode) -> String {
-        if let title = node.title, !title.isEmpty { return title }
+        // Trimmed: a status item whose label starts with an icon reports it as a leading space.
+        if let title = node.title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
         return node.description ?? ""
     }
 
-    /// Roles that count as an actionable menu entry. In the extras bar the top-level
-    /// status items are `MenuBarItem`s (pressing one opens its menu), so include them.
-    private static func isMenuEntry(role: String, extras: Bool) -> Bool {
-        role == "MenuItem" || (extras && role == "MenuBarItem")
+    /// Roles that count as an actionable menu entry. Among status items — at any depth —
+    /// so do the items themselves (pressing one opens its menu): `MenuBarItem`s, or
+    /// `Button`s for the items macOS 27's MenuBarAgent hosts and its own overflow control.
+    static func isMenuEntry(role: String, extras: Bool) -> Bool {
+        role == "MenuItem" || (extras && (role == "MenuBarItem" || role == "Button"))
     }
 
     private static func searchMenuElements(
@@ -100,8 +107,9 @@ enum MenuBarManager {
     /// Scoping disambiguates items that share a label across menus (Apple > Recent Items >
     /// Clear Menu vs File > Open Recent > Clear Menu). An exact label match wins over a
     /// substring match, so "Close" doesn't press "Close All" just because it comes first.
-    /// With `extras`, a top-level status item (MenuBarItem) can be the target —
-    /// pressing it opens its menu, whose items become AX-visible for a follow-up call.
+    /// With `extras`, a status item itself can be the target — pressing it opens its menu.
+    /// An NSStatusItem's menu then becomes AX-visible for a follow-up call; the menu of an
+    /// item hosted by macOS 27's MenuBarAgent doesn't (it is only reachable by hit-test).
     ///
     /// Activates the app first so the opened menu renders. Best-effort: an activation
     /// timeout doesn't block the press, which is an AX action and works regardless.
@@ -117,7 +125,7 @@ enum MenuBarManager {
             // Proceed: the press below doesn't need the app frontmost.
         }
 
-        let menuBarEl = try root(pid: pid, extras: extras)
+        let items = try topLevel(pid: pid, extras: extras)
 
         var titleSegments = pathSegments(title)
         guard let leaf = titleSegments.popLast() else {
@@ -125,19 +133,19 @@ enum MenuBarManager {
         }
         let scope = pathSegments(path ?? "") + titleSegments
 
-        let scopeEl: AXUIElement
+        let candidates: [AXUIElement]
         if scope.isEmpty {
-            scopeEl = menuBarEl
+            candidates = items
         } else {
-            guard let el = findElementByPath(in: menuBarEl, segments: scope, depth: 0) else {
+            guard let scopeEl = findElementByPath(among: items, segments: scope, depth: 0) else {
                 throw PeekError.menuItemNotFound(scope.joined(separator: " > "))
             }
-            scopeEl = el
+            candidates = AXBridge.children(of: scopeEl) ?? []
         }
 
         var fallback: (element: AXUIElement, path: [String])?
         guard let target = findClickTarget(
-            in: scopeEl, title: leaf, path: scope, depth: 0, extras: extras, fallback: &fallback
+            among: candidates, title: leaf, path: scope, depth: 0, extras: extras, fallback: &fallback
         ) ?? fallback else {
             throw PeekError.menuItemNotFound((scope + [leaf]).joined(separator: " > "))
         }
@@ -158,38 +166,41 @@ enum MenuBarManager {
         return nil
     }
 
-    /// Walk the AX menu tree along `segments` (exact, case-insensitive labels), descending
-    /// through unnamed AXMenu wrappers. Empty `segments` returns `element` itself.
-    private static func findElementByPath(in element: AXUIElement, segments: [String], depth: Int) -> AXUIElement? {
-        guard let head = segments.first else { return element }
-        guard depth < maxDepth, let children = AXBridge.children(of: element) else { return nil }
+    /// Walk the AX menu tree from `elements` along `segments` (exact, case-insensitive
+    /// labels), descending through unnamed wrappers (AXMenu, the AXGroup around a status item).
+    private static func findElementByPath(
+        among elements: [AXUIElement], segments: [String], depth: Int
+    ) -> AXUIElement? {
+        guard let head = segments.first, depth < maxDepth else { return nil }
         let rest = Array(segments.dropFirst())
-        for child in children {
-            let label = menuLabel(AXBridge.nodeFromElement(child))
-            if label.localizedCaseInsensitiveCompare(head) == .orderedSame,
-               let found = findElementByPath(in: child, segments: rest, depth: depth + 1) {
-                return found
+        for element in elements {
+            let label = menuLabel(AXBridge.nodeFromElement(element))
+            if label.localizedCaseInsensitiveCompare(head) == .orderedSame {
+                if rest.isEmpty { return element }
+                if let found = findElementByPath(
+                    among: AXBridge.children(of: element) ?? [], segments: rest, depth: depth + 1
+                ) { return found }
             }
-            if label.isEmpty, let found = findElementByPath(in: child, segments: segments, depth: depth + 1) {
-                return found
-            }
+            if label.isEmpty, let found = findElementByPath(
+                among: AXBridge.children(of: element) ?? [], segments: segments, depth: depth + 1
+            ) { return found }
         }
         return nil
     }
 
-    /// DFS below `element` for the item to press. Returns the first enabled exact label
+    /// DFS through `elements` and their descendants for the item to press. Returns the first enabled exact label
     /// match immediately; records the first enabled substring match in `fallback`.
     private static func findClickTarget(
-        in element: AXUIElement,
+        among elements: [AXUIElement],
         title: String,
         path: [String],
         depth: Int,
         extras: Bool,
         fallback: inout (element: AXUIElement, path: [String])?
     ) -> (element: AXUIElement, path: [String])? {
-        guard depth < maxDepth, let children = AXBridge.children(of: element) else { return nil }
+        guard depth < maxDepth else { return nil }
 
-        for child in children {
+        for child in elements {
             let node = AXBridge.nodeFromElement(child)
             let label = menuLabel(node)
             let childPath = label.isEmpty ? path : path + [label]
@@ -205,7 +216,8 @@ enum MenuBarManager {
             }
 
             if let found = findClickTarget(
-                in: child, title: title, path: childPath, depth: depth + 1, extras: extras, fallback: &fallback
+                among: AXBridge.children(of: child) ?? [], title: title, path: childPath, depth: depth + 1,
+                extras: extras, fallback: &fallback
             ) {
                 return found
             }

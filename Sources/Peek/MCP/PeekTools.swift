@@ -419,7 +419,7 @@ enum PeekTools {
         )
         var path: String?
         @InputProperty(
-            "Operate on the status-item / menu bar extra bar (NSStatusItem, SwiftUI MenuBarExtra) instead of the main menu bar. Combine with find/path to inspect, or click to press a status item (opens its menu — read it with a follow-up extras call)."
+            "Operate on the status-item / menu bar extra bar (NSStatusItem, SwiftUI MenuBarExtra) instead of the main menu bar. Combine with find/path to inspect, or click to press a status item (opens its menu — read it with a follow-up extras call). On macOS 27 an item hosted by MenuBarAgent (an app with no extras bar of its own) is still found and clicked through its app, but its opened menu isn't in the tree — capture it or click its items by coordinates."
         )
         var extras: Bool?
     }
@@ -749,7 +749,7 @@ enum PeekTools {
 
     static let menu = MCPTool(
         name: "peek_menu",
-        description: "Read or click an app's menu bar. Modes: 'find' (read-only, returns matches with paths like 'Edit > Copy'); 'path' (read-only, scoped submenu — 'Debug' or 'Edit > Find'); 'click' (triggers an item, activates the app first; returns the clicked item's full path). Click presses the first enabled match, preferring an exact title — when a title repeats across menus ('Clear Menu' under Apple > Recent Items and File > Open Recent), pass the full path as click or combine click with path. Pass extras=true to target the status-item / menu bar extra bar (NSStatusItem, SwiftUI MenuBarExtra) instead of the main menu — inspect it, or click a status item to open its menu (read the opened menu with a follow-up extras call). No-arg form truncates on large menus — pass find or path. Items hidden via NSMenuItem.isHidden=true (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via peek_key."
+        description: "Read or click an app's menu bar. Modes: 'find' (read-only, returns matches with paths like 'Edit > Copy'); 'path' (read-only, scoped submenu — 'Debug' or 'Edit > Find'); 'click' (triggers an item, activates the app first; returns the clicked item's full path). Click presses the first enabled match, preferring an exact title — when a title repeats across menus ('Clear Menu' under Apple > Recent Items and File > Open Recent), pass the full path as click or combine click with path. Pass extras=true to target the status-item / menu bar extra bar (NSStatusItem, SwiftUI MenuBarExtra) instead of the main menu — inspect it, or click a status item to open its menu (read the opened menu with a follow-up extras call). System extras (Wi-Fi, Sound, Clock, Control Center) belong to app 'MenuBarAgent' on macOS 27; an item MenuBarAgent hosts for another app opens on click but its menu isn't readable through extras. No-arg form truncates on large menus — pass find or path. Items hidden via NSMenuItem.isHidden=true (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via peek_key."
     ) { (args: MenuArgs) in
         try await withTimeout("peek_menu") {
             // The menu bar is per-app, not per-window — resolving a window would
