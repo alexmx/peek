@@ -153,11 +153,16 @@ enum AXBridge {
         kAXValueAttribute,
         kAXDescriptionAttribute,
         kAXEnabledAttribute,
-        "AXFrame"
+        "AXFrame",
+        statusLabelAttribute
     ] as CFArray
 
+    /// A Dock item's badge ("23", "•"). Dock items carry no AXValue, so the badge
+    /// stands in as the node's `value` — see `displayValue`.
+    private static let statusLabelAttribute = "AXStatusLabel"
+
     /// Read all standard attributes from an element and produce an AXNode (no children).
-    /// Batches the six attribute reads into a single AX IPC roundtrip when supported,
+    /// Batches the attribute reads into a single AX IPC roundtrip when supported,
     /// falling back per-attribute when the batched call fails. `correction` maps the frame
     /// of an element inside Device Hub's rotated iOS content back onto the screen.
     static func nodeFromElement(
@@ -171,11 +176,11 @@ enum AXBridge {
         let result = AXUIElementCopyMultipleAttributeValues(
             element, nodeAttributeKeys, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef
         )
-        let node = if result == .success, let values = valuesRef as? [Any], values.count == 6 {
+        let node = if result == .success, let values = valuesRef as? [Any], values.count == 7 {
             AXNode(
                 role: stripAXPrefix((values[0] as? String) ?? "unknown"),
                 title: values[1] as? String,
-                value: stringValue(values[2]),
+                value: displayValue(value: values[2], statusLabel: values[6]),
                 description: values[3] as? String,
                 enabled: (values[4] as? NSNumber)?.boolValue,
                 frame: frameInfo(cgRect(from: values[5] as CFTypeRef)),
@@ -185,7 +190,7 @@ enum AXBridge {
             AXNode(
                 role: role(of: element) ?? "unknown",
                 title: string(of: element, key: kAXTitleAttribute),
-                value: string(of: element, key: kAXValueAttribute),
+                value: displayValue(of: element),
                 description: string(of: element, key: kAXDescriptionAttribute),
                 enabled: bool(of: element, key: kAXEnabledAttribute),
                 frame: frameInfo(frame(of: element)),
@@ -220,6 +225,22 @@ enum AXBridge {
         )
     }
 
+    /// The string a node reports as its `value`: AXValue, or — when that is absent or
+    /// empty — the element's status label. `statusLabel` is only evaluated on that path.
+    static func displayValue(value: Any?, statusLabel: @autoclosure () -> Any?) -> String? {
+        let value = value.flatMap(stringValue)
+        if let value, !value.isEmpty { return value }
+        if let label = statusLabel() as? String, !label.isEmpty { return label }
+        return value
+    }
+
+    private static func displayValue(of element: AXUIElement) -> String? {
+        displayValue(
+            value: string(of: element, key: kAXValueAttribute),
+            statusLabel: string(of: element, key: statusLabelAttribute)
+        )
+    }
+
     private static func stringValue(_ raw: Any) -> String? {
         if let s = raw as? String { return s }
         if let n = raw as? NSNumber { return n.stringValue }
@@ -232,7 +253,7 @@ enum AXBridge {
         filter.matches(
             role: { role(of: element) ?? "unknown" },
             title: { string(of: element, key: kAXTitleAttribute) },
-            value: { string(of: element, key: kAXValueAttribute) },
+            value: { displayValue(of: element) },
             description: { string(of: element, key: kAXDescriptionAttribute) },
             enabled: { bool(of: element, key: kAXEnabledAttribute) }
         )

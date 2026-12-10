@@ -4,6 +4,28 @@ import Testing
 
 @Suite("AXBridge Tests")
 struct AXBridgeTests {
+    // MARK: - displayValue() Tests
+
+    @Test
+    func displayValuePrefersAXValue() {
+        #expect(AXBridge.displayValue(value: "on", statusLabel: "23") == "on")
+        #expect(AXBridge.displayValue(value: NSNumber(value: 1), statusLabel: nil) == "1")
+    }
+
+    @Test
+    func displayValueFallsBackToStatusLabel() {
+        // A Dock item carries no AXValue; its badge is AXStatusLabel.
+        #expect(AXBridge.displayValue(value: nil, statusLabel: "23") == "23")
+    }
+
+    @Test
+    func displayValueIgnoresEmptyOrNonStringLabel() {
+        #expect(AXBridge.displayValue(value: nil, statusLabel: "") == nil)
+        #expect(AXBridge.displayValue(value: nil, statusLabel: nil) == nil)
+        // An unsupported attribute in a batched read comes back as an AXValue error, not a string.
+        #expect(AXBridge.displayValue(value: nil, statusLabel: NSNull()) == nil)
+    }
+
     // MARK: - stripAXPrefix() Tests
 
     @Test

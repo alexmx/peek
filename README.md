@@ -148,7 +148,7 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 | `key` | Send a single key chord | `--key` (character or named: escape, tab, return, delete, arrows, home, end, pageup, pagedown, f1-f12, space); `--modifiers cmd,shift,option,control,fn` |
 | `activate` | Bring an app to the foreground | `--app`, `--pid` |
 
-Window-less system UI (Dock, Control Center, status-menu helpers) is addressable too — pass `--app` or `--pid` and `find`/`tree`/`action`/`move` scope to the app's AX root. These processes don't appear in plain `peek apps` (`--include-panels` lists the ones owning panels or status items). An app's own status items (NSStatusItem / SwiftUI MenuBarExtra) live on a separate AX bar — reach them with `peek menu --extras` rather than `tree`/`find`.
+Window-less system UI (Dock, Control Center, status-menu helpers) is addressable too — pass `--app` or `--pid` and `find`/`tree`/`action`/`move` scope to the app's AX root. A Dock item's badge is reported as its `value` (`peek find --app Dock --value 3`). These processes don't appear in plain `peek apps` (`--include-panels` lists the ones owning panels or status items). An app's own status items (NSStatusItem / SwiftUI MenuBarExtra) live on a separate AX bar — reach them with `peek menu --extras` rather than `tree`/`find`.
 
 `click`, `drag`, and `scroll` with a target (`--app`/`--pid`/`<window-id>`) verify the point actually lands on that app/window — raising an occluded target window, or erroring if the coordinates are stale or over another window (so a background app doesn't silently receive the event). Re-read frames with `peek find` on that error, or pass a `<window-id>` for multi-window apps.
 

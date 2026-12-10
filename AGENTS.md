@@ -66,7 +66,7 @@ Formula location: `alexmx/homebrew-tools/Formula/peek.rb`
 
 All commands support `--format json` for JSON output (default: text). Most commands accept window targeting via `--app <name>`, `--pid <pid>`, or positional `<window-id>`.
 
-Window-less UI (Dock, Control Center, status-menu helpers) is addressable by `--app`/`--pid` — `find`/`tree`/`action` scope to the AXApplication root. Not listed by `peek apps`.
+Window-less UI (Dock, Control Center, status-menu helpers) is addressable by `--app`/`--pid` — `find`/`tree`/`action` scope to the AXApplication root. Not listed by `peek apps`. A Dock item's badge (AXStatusLabel) is reported as its `value` — `find --app Dock --value 3`.
 
 Xcode Device Hub windows bridge the simulated device's accessibility tree: `find`/`tree`/`action` reach the iOS app's elements, and `action --do Press` works on them. Device Hub reports a landscape device's frames rotated into portrait space; peek maps them back onto the screen (`TouchHost.FrameCorrection`), so frames are clickable. Upside-down portrait frames stay rotated 180° (nothing in the tree reveals that orientation). An app that isn't full screen (a resized window, Stage Manager, side-by-side) is reported relative to its own window with the window's position dropped, in any orientation: frames come back shifted by the window's offset, so maximize the app before coordinate work (`action --do Press` is unaffected). Out-of-process iOS UI (document picker, share sheet) isn't bridged — only its "dismiss popup" backdrop.
 
@@ -117,6 +117,12 @@ Coordinate commands (`click`/`drag`/`scroll`) with a target verify the point lan
 ## Screen Capture
 
 Never call ScreenCaptureKit or `CGWindowListCreateImage` from peek's own process. Both go through the system's `replayd`, which identifies clients by executable path: two long-running peek processes from the same binary (MCP servers for two Claude sessions) knock each other's connection out in a loop, pinning `replayd` at ~90% CPU and hanging every capture from that binary. Run such work in a short-lived child via `ChildProcess` — window capture uses `/usr/sbin/screencapture`, the Screen Recording probe the hidden `peek screen-capture-probe` subcommand.
+
+## Verify
+
+```bash
+swiftformat --lint . && swift test
+```
 
 ## Formatting
 
