@@ -427,8 +427,10 @@ enum InteractionManager {
     static func defaultScrollMode(x: Int, y: Int) -> ScrollMode {
         let point = CGPoint(x: Double(x), y: Double(y))
         let top = onScreenWindowsFrontToBack().first(where: { $0.bounds.contains(point) })
-        return scrollMode(forBundleID: top
-            .flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier })
+        return scrollMode(
+            forBundleID: top
+                .flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
+        )
     }
 
     /// `.drag` for touch hosts (Device Hub, Simulator), `.wheel` for any other app or none.
