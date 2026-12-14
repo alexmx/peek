@@ -141,7 +141,7 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 |---|---|---|
 | `action` | Find an element and perform an AX action | `--do Press\|Confirm\|Cancel\|ShowMenu\|Increment\|Decrement\|Raise\|Select` (`Select` sets AXSelected for outline/table rows that lack Press — match the row's label, it climbs to the row); filters as `find`; `--all`; `--verify none\|tree\|diff` (default `none`), `--depth`, `--delay` (default 0.15s) |
 | `click` | Click at screen coordinates | `--x --y`; `--count 1\|2\|3` (double = word, triple = line); `--button left\|right` (right opens context menus); `--modifiers cmd\|shift\|option\|control\|fn` (held during click — shift-click = range select, cmd-click = toggle / open in background); `--app` to auto-activate |
-| `move` | Move the cursor without clicking — drives hover state, tooltips, cursor updates | `--x --y`; `--from-x --from-y` + `--steps N` for smoothed motion; `--dwell-ms N`; returns `cursor` + `element` for hover verification |
+| `move` | Move the cursor without clicking — drives hover state, tooltips, cursor updates | `--x --y`; `--from-x --from-y` + `--steps N` for smoothed motion; `--dwell-ms N`; returns `cursor` + `element` for hover verification, and `owner` (pid/app/bundle ID) of the element — the `--pid` for UI `peek apps` doesn't name |
 | `drag` | Drag between two screen points | `--from-x --from-y --to-x --to-y` |
 | `scroll` | Scroll at coordinates | `--x --y --delta-y` (positive = DOWN); `--delta-x`; `--steps N` / `--duration-ms` for smooth accel/decel motion (default: instant jump); auto finger-swipe over Device Hub / Simulator (`--drag` / `--no-drag` to force; a swipe's delta is finger travel in Mac screen points) |
 | `type` | Type literal text via key events | `--text`; `--delay-ms` per-character delay (default 5) |
@@ -149,6 +149,8 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 | `activate` | Bring an app to the foreground | `--app`, `--pid` |
 
 Window-less system UI (Dock, Control Center, status-menu helpers) is addressable too — pass `--app` or `--pid` and `find`/`tree`/`action`/`move` scope to the app's AX root. A Dock item's badge is reported as its `value` (`peek find --app Dock --value 3`). These processes don't appear in plain `peek apps` (`--include-panels` lists the ones owning panels or status items). An app's own status items (NSStatusItem / SwiftUI MenuBarExtra) live on a separate AX bar — reach them with `peek menu --extras` rather than `tree`/`find`. On macOS 27 the system extras (Wi-Fi, Sound, Clock, Control Center) belong to MenuBarAgent: `peek menu --extras --app MenuBarAgent`.
+
+Spotlight on macOS 27 is a panel of `Siri AI.app` (`com.apple.campo`), not a Spotlight process: open it, then read it right away with `peek find --app Siri` or `peek tree --app Siri` (it closes when it loses focus). For other overlays no listing names, `peek move` over them reports the owning process in `owner`.
 
 `click`, `drag`, and `scroll` with a target (`--app`/`--pid`/`<window-id>`) verify the point actually lands on that app/window — raising an occluded target window, or erroring if the coordinates are stale or over another window (so a background app doesn't silently receive the event). Re-read frames with `peek find` on that error, or pass a `<window-id>` for multi-window apps.
 

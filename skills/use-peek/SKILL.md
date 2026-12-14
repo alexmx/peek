@@ -36,6 +36,8 @@ For coordinate ops (`click`/`drag`/`scroll`) with a target set, peek verifies th
 
 **Window-less apps** (Dock, Control Center, status-menu helpers): `--app NAME` or `--pid` scopes `find`/`tree`/`action` to the AXApplication root. Not in plain `peek apps` — go straight to `peek find --app Dock --role AXDockItem` (`peek apps --include-panels` does list the ones owning panels/status items).
 
+**Spotlight (macOS 27)** is a panel of `Siri AI.app` (`com.apple.campo`), not a Spotlight process — `peek find --app Siri` / `peek tree --app Siri` read it while it's open. It closes on focus loss: open it and read it back to back. Any other overlay you can't name: `peek move` over it and use `owner.pid`.
+
 ## Commands
 
 ### `peek apps` — list running apps + windows
@@ -115,7 +117,7 @@ peek key --key escape --app Calculator
 
 ### `peek move` — move the cursor without clicking
 
-`--x N --y N`. Drives hover state, tooltips, Dock magnification. `--from-x --from-y --steps N` interpolates for apps needing continuous motion. `--dwell-ms N` holds the cursor so hover renders. Returns `cursor` (OS-reported position — verifies the event landed) and `element` (system-wide hit-test under cursor; null over empty desktop) — use these to verify hover without a follow-up `peek find` / `peek capture`.
+`--x N --y N`. Drives hover state, tooltips, Dock magnification. `--from-x --from-y --steps N` interpolates for apps needing continuous motion. `--dwell-ms N` holds the cursor so hover renders. Returns `cursor` (OS-reported position — verifies the event landed) and `element` (system-wide hit-test under cursor; null over empty desktop), plus `owner` (`pid`/`app`/`bundleID` owning that element — pass its pid to `find`/`tree` for UI no listing names) — use these to verify hover without a follow-up `peek find` / `peek capture`.
 
 ### `peek drag` — drag between two screen points
 
