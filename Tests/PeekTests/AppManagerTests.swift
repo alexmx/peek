@@ -116,6 +116,19 @@ struct AppManagerTests {
     }
 
     @Test
+    func bestMatchPrefersWindowOwnersWithinARank() {
+        // macOS 27: Siri AI.app (owns the Spotlight panel) and CoreServices/Siri.app are both "Siri".
+        let apps = [app(1, "Siri", regular: false), app(2, "Siri", regular: false)]
+        #expect(AppManager.bestMatch("siri", in: apps, windowOwners: [2])?.pid == 2)
+    }
+
+    @Test
+    func bestMatchRanksNameBeforeWindowOwnership() {
+        let apps = [app(1, "Notes"), app(2, "Sticky Notes")]
+        #expect(AppManager.bestMatch("notes", in: apps, windowOwners: [2])?.pid == 1)
+    }
+
+    @Test
     func bestMatchReturnsNilWithoutAMatch() {
         #expect(AppManager.bestMatch("Nope", in: [app(1, "Safari", bundle: "com.apple.Safari")]) == nil)
         #expect(AppManager.bestMatch("x", in: []) == nil)

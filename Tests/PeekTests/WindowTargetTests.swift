@@ -138,6 +138,31 @@ struct WindowTargetTests {
     }
 
     @Test
+    func findWindowByAppFallsBackToTheWindowOwningApp() throws {
+        // No standard window matches; of two same-named apps, the one owning a panel wins.
+        let siri = [
+            AppManager.RunningApp(
+                pid: 8,
+                name: "Siri",
+                bundleID: nil,
+                isRegular: false,
+                isActive: false,
+                isHidden: false
+            ),
+            AppManager.RunningApp(
+                pid: 9,
+                name: "Siri",
+                bundleID: nil,
+                isRegular: false,
+                isActive: false,
+                isHidden: false
+            )
+        ]
+        let result = try WindowTarget.findWindow(in: testWindows, runningApps: siri, windowOwners: [9], app: "Siri")
+        #expect(result.windowID == 0 && result.pid == 9)
+    }
+
+    @Test
     func findWindowByAppNotFound() {
         #expect(throws: ValidationError.self) {
             try WindowTarget.findWindow(in: testWindows, app: "NonExistent")

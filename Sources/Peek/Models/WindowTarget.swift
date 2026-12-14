@@ -82,7 +82,8 @@ struct WindowTarget: ParsableArguments {
     static func resolvePID(windowID: UInt32?, app: String?, pid: pid_t?) async throws -> pid_t {
         if let pid { return pid }
         if let app {
-            guard let running = await AppManager.runningApp(named: app) else { throw PeekError.appNotFound(app) }
+            guard let running = await AppManager.runningApp(named: app, windowOwners: WindowManager.windowOwnerPIDs())
+            else { throw PeekError.appNotFound(app) }
             return running.pid
         }
         return try await resolve(windowID: windowID).pid
@@ -93,7 +94,14 @@ struct WindowTarget: ParsableArguments {
         let windows = try await WindowManager.listWindows()
         let runningApps = app == nil ? [] : await AppManager.runningApps()
         do {
-            return try findWindow(in: windows, runningApps: runningApps, windowID: windowID, app: app, pid: pid)
+            return try findWindow(
+                in: windows,
+                runningApps: runningApps,
+                windowOwners: WindowManager.windowOwnerPIDs(),
+                windowID: windowID,
+                app: app,
+                pid: pid
+            )
         } catch let error as ValidationError {
             // The listing drops non-standard windows (menu-bar panels, status items, small
             // utility windows), but an explicit ID is the caller saying "this window exists" —
@@ -115,10 +123,12 @@ struct WindowTarget: ParsableArguments {
     /// contract. Explicit `windowID` lookups never fall back to that sentinel; only
     /// `--app`/`--pid`. (`resolve` gives explicit IDs a different fallback: a direct
     /// CGWindowList lookup for windows the filtered listing drops.) `runningApps` is what an
-    /// `--app` name falls back to when no window matches.
+    /// `--app` name falls back to when no window matches, preferring `windowOwners` — read
+    /// only on that fallback.
     static func findWindow(
         in windows: [WindowInfo],
         runningApps: [AppManager.RunningApp] = [],
+        windowOwners: @autoclosure () -> Set<pid_t> = [],
         windowID: UInt32? = nil,
         app: String? = nil,
         pid: pid_t? = nil
@@ -134,7 +144,7 @@ struct WindowTarget: ParsableArguments {
             if let window = frontmostMatch(matching) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
-            if let running = AppManager.bestMatch(app, in: runningApps) {
+            if let running = AppManager.bestMatch(app, in: runningApps, windowOwners: windowOwners()) {
                 return Resolved(windowID: 0, pid: running.pid)
             }
             throw ValidationError("No window found for app '\(app)'. Run 'peek apps' to see available apps.")

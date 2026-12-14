@@ -43,6 +43,12 @@ enum WindowManager {
         return result
     }
 
+    /// PIDs owning any window, of any layer (panels, status items) — what tells apart
+    /// same-named apps in `AppManager.bestMatch`. Titles go unused, so no Screen Recording gate.
+    static func windowOwnerPIDs() -> Set<pid_t> {
+        Set(windowRecords([.optionAll, .excludeDesktopElements]).map(\.pid))
+    }
+
     /// Direct single-window lookup — sees windows the filtered listing drops (menu-bar
     /// panels, status items, small utility windows). Backs the explicit-window-ID fallback
     /// in `WindowTarget.resolve`. Scans the full `.optionAll` list rather than using

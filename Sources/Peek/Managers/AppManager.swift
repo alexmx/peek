@@ -36,15 +36,21 @@ enum AppManager {
 
     /// The running app that best matches `query` (see `bestMatch`). `regularOnly` limits the
     /// search to regular (Dock-visible) apps — used by `quit`, so a name can't hit system agents.
-    static func runningApp(named query: String, regularOnly: Bool = false) async -> RunningApp? {
+    static func runningApp(
+        named query: String,
+        regularOnly: Bool = false,
+        windowOwners: Set<pid_t> = []
+    ) async -> RunningApp? {
         let apps = await runningApps()
-        return bestMatch(query, in: regularOnly ? apps.filter(\.isRegular) : apps)
+        return bestMatch(query, in: regularOnly ? apps.filter(\.isRegular) : apps, windowOwners: windowOwners)
     }
 
     /// Rank apps against a case-insensitive name query: exact name, then name substring
-    /// (regular apps before background ones), then bundle-ID substring. Within a rank,
-    /// the first app in `apps` wins.
-    static func bestMatch(_ query: String, in apps: [RunningApp]) -> RunningApp? {
+    /// (regular apps before background ones), then bundle-ID substring. Within a rank, apps
+    /// in `windowOwners` win, then the first app in `apps`. Names aren't unique: on macOS 27
+    /// both Siri AI.app (owner of the Spotlight panel) and CoreServices/Siri.app are "Siri".
+    static func bestMatch(_ query: String, in apps: [RunningApp], windowOwners: Set<pid_t> = []) -> RunningApp? {
+        let apps = apps.filter { windowOwners.contains($0.pid) } + apps.filter { !windowOwners.contains($0.pid) }
         func nameContains(_ app: RunningApp) -> Bool {
             app.name?.localizedCaseInsensitiveContains(query) == true
         }
