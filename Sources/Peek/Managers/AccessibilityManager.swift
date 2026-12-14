@@ -299,18 +299,18 @@ enum AccessibilityManager {
     }
 
     /// System-wide hit-test: returns the topmost AXNode at a screen point across any app or
-    /// layer. Used by `peek_move` to identify what the cursor is hovering, including elements
+    /// layer, and the pid owning it. Used by `peek_move` to identify what the cursor is hovering, including elements
     /// in apps not addressable by window (Dock, menu bar, status items). Returns nil if no
     /// element is reported under the point — common over empty desktop / wallpaper.
     ///
     /// The returned node has `value` stripped: hover-target identification needs role/title/
     /// description/frame, not the full text content of a hovered TextArea (which can be
     /// kilobytes of unrelated text).
-    static func elementAtScreenPoint(x: CGFloat, y: CGFloat) throws -> AXNode? {
+    static func elementAtScreenPoint(x: CGFloat, y: CGFloat) throws -> (node: AXNode, pid: pid_t?)? {
         try PermissionManager.requireAccessibility()
         guard let element = AXBridge.elementAtSystemWide(x: x, y: y) else { return nil }
         let node = AXBridge.nodeFromElement(element)
-        return AXNode(
+        let stripped = AXNode(
             role: node.role,
             title: node.title,
             value: nil,
@@ -319,6 +319,7 @@ enum AccessibilityManager {
             frame: node.frame,
             children: []
         )
+        return (stripped, AXBridge.pid(of: element))
     }
 
     /// DFS for elements matching `filter`, stopping after `limit` matches.

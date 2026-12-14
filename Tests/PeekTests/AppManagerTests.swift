@@ -70,6 +70,18 @@ struct AppManagerTests {
         #expect(names.contains("Finder") && names.contains("Dock"))
     }
 
+    @Test
+    func elementOwnerNamesTheLiveDock() async throws {
+        let dock = try #require(await AppManager.runningApps().first { $0.bundleID == "com.apple.dock" })
+        let owner = ElementOwner(pid: dock.pid)
+        #expect(owner.pid == dock.pid && owner.app == "Dock" && owner.bundleID == "com.apple.dock")
+    }
+
+    @Test
+    func elementOwnerKeepsThePidOfAnExitedProcess() {
+        #expect(ElementOwner(pid: -1) == ElementOwner(pid: -1, app: nil, bundleID: nil))
+    }
+
     // MARK: - bestMatch(_:in:)
 
     private func app(_ pid: pid_t, _ name: String?, bundle: String? = nil, regular: Bool = true) -> AppManager

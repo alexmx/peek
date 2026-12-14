@@ -597,7 +597,7 @@ enum PeekTools {
 
     static let move = MCPTool(
         name: "peek_move",
-        description: "Move the cursor (no click) to drive hover state, tooltips, Dock magnification. Pass from_x/from_y + steps for smoothed motion when an app needs continuous movement. dwell_ms holds the cursor so hover renders. Returns OS-reported cursor position and system-wide AX hit-test under it — use these to verify the hover landed (no follow-up peek_find/peek_capture needed). Pass app/pid/window_id to auto-activate."
+        description: "Move the cursor (no click) to drive hover state, tooltips, Dock magnification. Pass from_x/from_y + steps for smoothed motion when an app needs continuous movement. dwell_ms holds the cursor so hover renders. Returns OS-reported cursor position and system-wide AX hit-test under it — use these to verify the hover landed (no follow-up peek_find/peek_capture needed). owner (pid/app/bundleID) names the process owning that element: pass its pid to peek_find/peek_tree to read UI peek_apps doesn't name (on macOS 27 the Spotlight panel belongs to 'Siri', com.apple.campo). Pass app/pid/window_id to auto-activate."
     ) { (args: MoveArgs) in
         try await withTimeout("peek_move") {
             try await activateTarget(windowID: args.window_id, app: args.app, pid: args.pid)
@@ -611,12 +611,12 @@ enum PeekTools {
                 steps: steps,
                 dwellMs: UInt32(dwell)
             )
-            let (cursor, element) = InteractionManager.cursorReadback()
+            let (cursor, element, owner) = InteractionManager.cursorReadback()
             return try json(MoveResult(
                 x: args.x, y: args.y,
                 fromX: args.from_x, fromY: args.from_y,
                 steps: steps, dwellMs: dwell,
-                cursor: cursor, element: element
+                cursor: cursor, element: element, owner: owner
             ))
         }
     }

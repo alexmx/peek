@@ -405,13 +405,13 @@ enum InteractionManager {
         let y: Int
     }
 
-    /// The OS-reported cursor position, rounded, and the system-wide AX element under it
-    /// (nil over empty desktop). Read after `move` to confirm where the hover landed.
-    static func cursorReadback() -> (cursor: CursorPoint?, element: AXNode?) {
-        guard let location = CGEvent(source: nil)?.location else { return (nil, nil) }
+    /// The OS-reported cursor position, rounded, the system-wide AX element under it (nil
+    /// over empty desktop) and its owner. Read after `move` to confirm where the hover landed.
+    static func cursorReadback() -> (cursor: CursorPoint?, element: AXNode?, owner: ElementOwner?) {
+        guard let location = CGEvent(source: nil)?.location else { return (nil, nil, nil) }
         let cursor = CursorPoint(x: Int(location.x.rounded()), y: Int(location.y.rounded()))
-        let element = try? AccessibilityManager.elementAtScreenPoint(x: location.x, y: location.y)
-        return (cursor, element)
+        let hit = try? AccessibilityManager.elementAtScreenPoint(x: location.x, y: location.y)
+        return (cursor, hit?.node, hit?.pid.map(ElementOwner.init(pid:)))
     }
 
     /// How long a drag-mode scroll holds the finger still before lifting, so iOS sees zero

@@ -63,7 +63,7 @@ struct MoveCommand: AsyncParsableCommand {
         // Readbacks: OS-reported cursor position (verifies the synthetic event actually
         // landed at the window-server level) + the topmost AX element under that point
         // (verifies the caller is hovering what they intended).
-        let (cursor, element) = InteractionManager.cursorReadback()
+        let (cursor, element, owner) = InteractionManager.cursorReadback()
 
         let result = MoveResult(
             x: x,
@@ -73,11 +73,13 @@ struct MoveCommand: AsyncParsableCommand {
             steps: clampedSteps,
             dwellMs: clampedDwell,
             cursor: cursor,
-            element: element
+            element: element,
+            owner: owner
         )
         try emit(result, as: format) {
             let cursorStr = cursor.map { " (cursor at \($0.x), \($0.y))" } ?? ""
-            let elementStr = element.map { " over \($0.role)\($0.title.map { " \"\($0)\"" } ?? "")" } ?? ""
+            let ownerStr = owner.map { " in \($0.app ?? "pid") (\($0.pid))" } ?? ""
+            let elementStr = element.map { " over \($0.role)\($0.title.map { " \"\($0)\"" } ?? "")\(ownerStr)" } ?? ""
             if let fx = fromX, let fy = fromY, clampedSteps > 1 {
                 print(
                     "Moved from (\(fx), \(fy)) to (\(x), \(y)) in \(clampedSteps) steps, dwell \(clampedDwell)ms\(cursorStr)\(elementStr)"
