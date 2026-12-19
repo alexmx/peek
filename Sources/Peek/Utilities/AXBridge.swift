@@ -47,11 +47,34 @@ enum AXBridge {
         return nil
     }
 
-    static func children(of element: AXUIElement) -> [AXUIElement]? {
+    /// Nil when the element has no children. Throws like `answer`, so an app that doesn't
+    /// answer isn't taken for an empty one.
+    static func children(
+        of element: AXUIElement,
+        patience: TimeInterval = defaultPatience
+    ) throws -> [AXUIElement]? {
+        try attribute(kAXChildrenAttribute, of: element, patience: patience) as? [AXUIElement]
+    }
+
+    /// An attribute whose value is another element, such as an app's menu bar. Nil when
+    /// there is none; throws like `answer`.
+    static func elementAttribute(_ key: String, of element: AXUIElement) throws -> AXUIElement? {
+        guard let value = try attribute(key, of: element), CFGetTypeID(value) == AXUIElementGetTypeID()
+        else { return nil }
+        // swiftlint:disable:next force_cast
+        return (value as! AXUIElement)
+    }
+
+    private static func attribute(
+        _ key: String,
+        of element: AXUIElement,
+        patience: TimeInterval = defaultPatience
+    ) throws -> CFTypeRef? {
         var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &ref) == .success,
-              let children = ref as? [AXUIElement] else { return nil }
-        return children
+        let result = try answer(from: pid(of: element), patience: patience) {
+            AXUIElementCopyAttributeValue(element, key as CFString, &ref)
+        }
+        return result == .success ? ref : nil
     }
 
     /// The process that owns an element — not always the app whose tree it was reached
@@ -110,6 +133,44 @@ enum AXBridge {
         return element
     }
 
+    /// Whether an app answers accessibility requests. False for one that is frozen or too
+    /// busy to reply (after the ~1.5s the system waits), or that has no accessibility support.
+    static func isResponding(pid: pid_t) -> Bool {
+        var ref: CFTypeRef?
+        return AXUIElementCopyAttributeValue(application(pid: pid), kAXRoleAttribute as CFString, &ref)
+            != .cannotComplete
+    }
+
+    /// How long an app may stay silent before it counts as not responding. Long enough for one
+    /// that is starting up or busy for a moment. A frozen app fails after about 4.6s: the
+    /// read and each check that the app answers take 1.5s to fail.
+    static let defaultPatience: TimeInterval = 4
+
+    /// Run `read`, which reads an element owned by `pid`, and return its result. If it goes
+    /// unanswered, wait for the app to answer again and repeat it once. Throws
+    /// `appNotResponding` if the app stays silent for `patience` seconds, or
+    /// `elementNotResponding` if it answers but this read still doesn't.
+    static func answer(
+        from pid: pid_t?,
+        patience: TimeInterval = defaultPatience,
+        isResponding: (pid_t) -> Bool = isResponding(pid:),
+        _ read: () -> AXError
+    ) throws -> AXError {
+        let silence = AXDeadline(limit: patience)
+        let first = read()
+        guard first == .cannotComplete, let pid else { return first }
+        while !isResponding(pid) {
+            if silence.hasPassed {
+                let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "Unknown"
+                throw PeekError.appNotResponding(pid, name)
+            }
+            Delay.blockingMilliseconds(100)
+        }
+        let second = read()
+        if second == .cannotComplete { throw PeekError.elementNotResponding }
+        return second
+    }
+
     static func prewarm(pid: pid_t) {
         var ref: CFTypeRef?
         _ = AXUIElementCopyAttributeValue(application(pid: pid), kAXWindowsAttribute as CFString, &ref)
@@ -119,20 +180,17 @@ enum AXBridge {
     /// sheet attached to one. Nil when nothing matches — AX doesn't expose background tabs
     /// or windows on another Space, and another window must never stand in for the one asked
     /// for. Exception: if the app reports no window IDs at all (the private bridge is
-    /// unsupported) and has exactly one window, that window is returned.
-    static func window(pid: pid_t, windowID: CGWindowID) -> AXUIElement? {
-        let appElement = application(pid: pid)
-        var windowsRef: CFTypeRef?
-        let result = AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef)
-        guard result == .success, let windows = windowsRef as? [AXUIElement], !windows.isEmpty else {
-            return nil
-        }
+    /// unsupported) and has exactly one window, that window is returned. Throws
+    /// like `answer`.
+    static func window(pid: pid_t, windowID: CGWindowID) throws -> AXUIElement? {
+        guard let windows = try attribute(kAXWindowsAttribute, of: application(pid: pid)) as? [AXUIElement],
+              !windows.isEmpty else { return nil }
 
         let ids = windows.map(cgWindowID(of:))
         if let index = ids.firstIndex(of: windowID) {
             return windows[index]
         }
-        let sheets = windows.flatMap { (children(of: $0) ?? []).filter(isSheet) }
+        let sheets = try windows.flatMap { try (children(of: $0) ?? []).filter(isSheet) }
         if let sheet = sheets.first(where: { cgWindowID(of: $0) == windowID }) {
             return sheet
         }
@@ -168,21 +226,32 @@ enum AXBridge {
     /// stands in as the node's `value` — see `displayValue`.
     private static let statusLabelAttribute = "AXStatusLabel"
 
+    /// Stands in for an element that didn't answer.
+    static var unansweredNode: AXNode {
+        AXNode(
+            role: "unknown", title: nil, value: nil, description: nil, enabled: nil, frame: nil, children: []
+        )
+    }
+
     /// Read all standard attributes from an element and produce an AXNode (no children).
     /// Batches the attribute reads into a single AX IPC roundtrip when supported,
-    /// falling back per-attribute when the batched call fails. `correction` maps the frame
-    /// of an element inside Device Hub's rotated iOS content back onto the screen.
+    /// falling back per-attribute when the batched call fails. Throws like
+    /// `answer`. `correction` maps the frame of an element inside Device Hub's rotated iOS
+    /// content back onto the screen.
     static func nodeFromElement(
         _ element: AXUIElement,
-        correcting correction: TouchHost.FrameCorrection? = nil
-    ) -> AXNode {
+        correcting correction: TouchHost.FrameCorrection? = nil,
+        patience: TimeInterval = defaultPatience
+    ) throws -> AXNode {
         func frameInfo(_ rect: CGRect?) -> AXNode.FrameInfo? {
             rect.map { AXNode.FrameInfo(correction?.apply($0) ?? $0) }
         }
         var valuesRef: CFArray?
-        let result = AXUIElementCopyMultipleAttributeValues(
-            element, nodeAttributeKeys, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef
-        )
+        let result = try answer(from: pid(of: element), patience: patience) {
+            AXUIElementCopyMultipleAttributeValues(
+                element, nodeAttributeKeys, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef
+            )
+        }
         let node = if result == .success, let values = valuesRef as? [Any], values.count == 7 {
             AXNode(
                 role: stripAXPrefix((values[0] as? String) ?? "unknown"),
@@ -234,10 +303,10 @@ enum AXBridge {
 
     /// The string a node reports as its `value`: AXValue, or — when that is absent or
     /// empty — the element's status label. `statusLabel` is only evaluated on that path.
-    static func displayValue(value: Any?, statusLabel: @autoclosure () -> Any?) -> String? {
+    static func displayValue(value: Any?, statusLabel: @autoclosure () throws -> Any?) rethrows -> String? {
         let value = value.flatMap(stringValue)
         if let value, !value.isEmpty { return value }
-        if let label = statusLabel() as? String, !label.isEmpty { return label }
+        if let label = try statusLabel() as? String, !label.isEmpty { return label }
         return value
     }
 
@@ -256,13 +325,21 @@ enum AXBridge {
 
     /// Check whether an element matches `filter` without building a full AXNode — only
     /// the attributes the active filters need are read (see `ElementFilter.matches`).
-    static func elementMatches(_ element: AXUIElement, _ filter: ElementFilter) -> Bool {
-        filter.matches(
-            role: { role(of: element) ?? "unknown" },
-            title: { string(of: element, key: kAXTitleAttribute) },
-            value: { displayValue(of: element) },
-            description: { string(of: element, key: kAXDescriptionAttribute) },
-            enabled: { bool(of: element, key: kAXEnabledAttribute) }
+    /// Throws like `answer`, so no answer isn't taken for a mismatch.
+    static func elementMatches(
+        _ element: AXUIElement,
+        _ filter: ElementFilter,
+        patience: TimeInterval = defaultPatience
+    ) throws -> Bool {
+        func read(_ key: String) throws -> String? {
+            try attribute(key, of: element, patience: patience).flatMap(stringValue)
+        }
+        return try filter.matches(
+            role: { try read(kAXRoleAttribute).map(stripAXPrefix) ?? "unknown" },
+            title: { try read(kAXTitleAttribute) },
+            value: { try displayValue(value: read(kAXValueAttribute), statusLabel: read(statusLabelAttribute)) },
+            description: { try read(kAXDescriptionAttribute) },
+            enabled: { try (attribute(kAXEnabledAttribute, of: element, patience: patience) as? NSNumber)?.boolValue }
         )
     }
 
@@ -405,20 +482,13 @@ enum AXBridge {
 
     // MARK: - Menu Attributes
 
-    static func menuShortcut(of element: AXUIElement) -> String? {
-        var cmdCharRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXMenuItemCmdCharAttribute as CFString, &cmdCharRef) == .success,
-              let cmdChar = cmdCharRef as? String, !cmdChar.isEmpty
-        else {
-            return nil
-        }
-
-        var modRef: CFTypeRef?
-        var mods = 0
-        if AXUIElementCopyAttributeValue(element, kAXMenuItemCmdModifiersAttribute as CFString, &modRef) == .success,
-           let modNum = modRef as? NSNumber {
-            mods = modNum.intValue
-        }
+    /// A menu item's keyboard shortcut ("⇧⌘T"), if it has one. Throws like `answer`.
+    static func menuShortcut(of element: AXUIElement, patience: TimeInterval = defaultPatience) throws -> String? {
+        guard let cmdChar = try attribute(kAXMenuItemCmdCharAttribute, of: element, patience: patience) as? String,
+              !cmdChar.isEmpty
+        else { return nil }
+        let modifiers = try attribute(kAXMenuItemCmdModifiersAttribute, of: element, patience: patience)
+        let mods = (modifiers as? NSNumber)?.intValue ?? 0
 
         var result = ""
         if mods & (1 << 2) != 0 { result += "⌃" }

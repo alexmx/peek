@@ -22,7 +22,10 @@ enum AccessibilityManager {
             return AXBridge.application(pid: pid)
         }
 
-        guard let window = retryAfterActivating(pid: pid, fetch: { AXBridge.window(pid: pid, windowID: windowID) })
+        guard let window = try retryAfterActivating(
+            pid: pid,
+            fetch: { try AXBridge.window(pid: pid, windowID: windowID) }
+        )
         else { throw PeekError.windowNotAccessible(windowID) }
         return window
     }
@@ -32,7 +35,10 @@ enum AccessibilityManager {
         try PermissionManager.requireAccessibility()
 
         let app = AXBridge.application(pid: pid)
-        guard let bar = retryAfterActivating(pid: pid, fetch: { elementAttribute(kAXMenuBarAttribute, of: app) })
+        guard let bar = try retryAfterActivating(
+            pid: pid,
+            fetch: { try AXBridge.elementAttribute(kAXMenuBarAttribute, of: app) }
+        )
         else { throw PeekError.noMenuBar(pid) }
         return bar
     }
@@ -46,11 +52,11 @@ enum AccessibilityManager {
         try PermissionManager.requireAccessibility()
 
         let app = AXBridge.application(pid: pid)
-        let items: [AXUIElement]? = retryAfterActivating(pid: pid) {
-            if let bar = elementAttribute(kAXExtrasMenuBarAttribute, of: app) {
-                return AXBridge.children(of: bar) ?? []
+        let items: [AXUIElement]? = try retryAfterActivating(pid: pid) {
+            if let bar = try AXBridge.elementAttribute(kAXExtrasMenuBarAttribute, of: app) {
+                return try AXBridge.children(of: bar) ?? []
             }
-            let hosted = hostedStatusItems(pid: pid)
+            let hosted = try hostedStatusItems(pid: pid)
             return hosted.isEmpty ? nil : hosted
         }
         guard let items else { throw PeekError.noExtrasMenuBar(pid) }
@@ -66,57 +72,66 @@ enum AccessibilityManager {
     /// macOS 27 draws every status item inside MenuBarAgent's menu-bar window. The item's
     /// element there still belongs to the app that created it, so the ones owned by `pid`
     /// are that app's status items. Empty before macOS 27 (no MenuBarAgent).
-    private static func hostedStatusItems(pid: pid_t) -> [AXUIElement] {
+    private static func hostedStatusItems(pid: pid_t) throws -> [AXUIElement] {
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: menuBarAgentBundleID).first,
               agent.processIdentifier != pid else { return [] }
 
         var items: [AXUIElement] = []
-        func collect(below element: AXUIElement, depth: Int) {
+        let reader = AXReader(target: agent.processIdentifier)
+        func collect(below element: AXUIElement, depth: Int) throws {
             guard depth < hostedStatusItemMaxDepth else { return }
-            for child in AXBridge.children(of: element) ?? [] {
-                if AXBridge.pid(of: child) != pid {
-                    collect(below: child, depth: depth + 1)
-                } else if AXBridge.role(of: child) != "Application" {
+            for child in try reader.children(of: element) {
+                let owner = AXBridge.pid(of: child)
+                if owner == agent.processIdentifier {
+                    try collect(below: child, depth: depth + 1)
+                } else if owner == pid, AXBridge.role(of: child) != "Application" {
                     // An item with no accessible view surfaces as the app's own AXApplication.
+                    // Other apps' items are never read, so a frozen one can't slow this down.
                     items.append(child)
                 }
             }
         }
-        collect(below: AXBridge.application(pid: agent.processIdentifier), depth: 0)
+        try collect(below: AXBridge.application(pid: agent.processIdentifier), depth: 0)
         return items
     }
 
-    private static func elementAttribute(_ attribute: String, of element: AXUIElement) -> AXUIElement? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success,
-              let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-        // swiftlint:disable:next force_cast
-        return (ref as! AXUIElement)
-    }
-
-    /// Run `fetch`; if it fails — typically because the app is on another Space and its
-    /// AX tree is inaccessible — activate the app and retry for up to 2s. Returns nil if
-    /// the app isn't running or `fetch` never succeeds.
+    /// Run `fetch`; if it finds nothing — typically because the app is on another Space and
+    /// its AX tree is inaccessible — activate the app and retry until 2s have passed. Returns
+    /// nil if the app isn't running or `fetch` never succeeds; throws `appNotResponding` if
+    /// the app doesn't answer accessibility requests.
     ///
     /// Sync on purpose: a rare off-Space path; the common case returns on the first fetch
     /// without sleeping. Going async would ripple through the whole sync AX-read call graph.
-    private static func retryAfterActivating<T>(pid: pid_t, fetch: () -> T?) -> T? {
-        if let value = fetch() { return value }
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
-        app.activate()
-        for _ in 0..<20 {
+    private static func retryAfterActivating<T>(pid: pid_t, fetch: () throws -> T?) throws -> T? {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return try? fetch() }
+        return try retry(until: AXDeadline(limit: 2), activate: { app.activate() }, fetch: fetch)
+    }
+
+    /// Call `fetch` until it returns a value, pausing 100ms between calls, or until `deadline`
+    /// passes (nil). `activate` runs the first time it finds nothing, and at least one more
+    /// call follows. Errors are rethrown at once, so an app that isn't responding is never
+    /// activated: that can't help, and takes the focus away.
+    static func retry<T>(until deadline: AXDeadline, activate: () -> Void, fetch: () throws -> T?) rethrows -> T? {
+        if let value = try fetch() { return value }
+        activate()
+        repeat {
             Delay.blockingMilliseconds(100)
-            if let value = fetch() { return value }
-        }
+            if let value = try fetch() { return value }
+        } while !deadline.hasPassed
         return nil
     }
 
     // MARK: - Tree Building
 
-    /// Recursively build a full AXNode tree from an element.
-    static func buildTree(from element: AXUIElement, depth: Int = 0, limit: Int = maxDepth) -> AXNode {
-        var walk = Walk(root: element)
-        return buildTree(from: element, correction: nil, depth: depth, limit: limit, walk: &walk)
+    /// Recursively build a full AXNode tree from an element. Throws `timeout` past `deadline`.
+    static func buildTree(
+        from element: AXUIElement,
+        depth: Int = 0,
+        limit: Int = maxDepth,
+        deadline: AXDeadline = AXDeadline()
+    ) throws -> AXNode {
+        var walk = Walk(root: element, deadline: deadline)
+        return try buildTree(from: element, correction: nil, depth: depth, limit: limit, walk: &walk)
     }
 
     private static func buildTree(
@@ -125,14 +140,14 @@ enum AccessibilityManager {
         depth: Int,
         limit: Int,
         walk: inout Walk
-    ) -> AXNode {
-        let base = AXBridge.nodeFromElement(element, correcting: correction)
+    ) throws -> AXNode {
+        let base = try walk.reader.node(of: element, correcting: correction)
 
         var childNodes: [AXNode] = []
         if depth < limit {
-            let children = walk.children(of: element, correction: correction)
+            let children = try walk.children(of: element, correction: correction)
             for child in children.elements where walk.enter(child) {
-                childNodes.append(buildTree(
+                try childNodes.append(buildTree(
                     from: child, correction: children.correction, depth: depth + 1, limit: limit, walk: &walk
                 ))
             }
@@ -153,7 +168,7 @@ enum AccessibilityManager {
 
     static func inspect(pid: pid_t, windowID: CGWindowID, maxDepth: Int? = nil) throws -> AXNode {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        return buildTree(from: window, depth: 0, limit: maxDepth ?? Self.maxDepth)
+        return try buildTree(from: window, depth: 0, limit: maxDepth ?? Self.maxDepth)
     }
 
     // MARK: - Element Search
@@ -168,9 +183,53 @@ enum AccessibilityManager {
     }
 
     /// Search the tree for nodes matching `filter`.
-    static func find(pid: pid_t, windowID: CGWindowID, filter: ElementFilter, limit: Int? = nil) throws -> [AXNode] {
+    static func find(
+        pid: pid_t,
+        windowID: CGWindowID,
+        filter: ElementFilter,
+        limit: Int? = nil,
+        deadline: AXDeadline = AXDeadline()
+    ) throws -> [AXNode] {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        return findAll(in: window, filter: filter, limit: limit).map(\.node)
+        return try findAll(in: window, filter: filter, limit: limit, deadline: deadline).map(\.node)
+    }
+
+    /// Least time `waitFor` gives a walk, so the last one, started as the timeout is reached,
+    /// can still get through a large window.
+    private static let minimumWaitRead: TimeInterval = 2
+
+    /// Call `read` every `interval` seconds until it returns a value. An app that doesn't
+    /// answer, or a walk that runs out of time, counts as "not yet": the app may be busy with
+    /// the very work being waited for. After `timeout` seconds throws `timeout`, or
+    /// `appNotResponding` if the app still wasn't answering. `read` runs a last time as the
+    /// timeout is reached, and gets the time limit for its walk; `onPoll` runs after each miss with the seconds
+    /// elapsed.
+    static func waitFor<T>(
+        _ operation: String,
+        timeout: TimeInterval,
+        interval: TimeInterval,
+        onPoll: (TimeInterval) async -> Void = { _ in },
+        read: (AXDeadline) throws -> T?
+    ) async throws -> T {
+        let deadline = AXDeadline(limit: timeout)
+        var lastError: PeekError?
+        while true {
+            do {
+                lastError = nil
+                let limit = min(AXDeadline.walkLimit, max(minimumWaitRead, deadline.remaining))
+                if let value = try read(AXDeadline(limit: limit)) { return value }
+            } catch let error as PeekError {
+                switch error {
+                case .appNotResponding, .elementNotResponding, .timeout: lastError = error
+                default: throw error
+                }
+            }
+            if deadline.hasPassed { break }
+            await onPoll(timeout - deadline.remaining)
+            try await Delay.seconds(min(interval, max(0, deadline.remaining)))
+        }
+        if case .appNotResponding? = lastError, let lastError { throw lastError }
+        throw PeekError.timeout(operation, timeout)
     }
 
     /// A range of text read from an element via parameterized AX attributes.
@@ -215,7 +274,7 @@ enum AccessibilityManager {
         substring: String? = nil
     ) throws -> TextContent {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        guard let match = findAll(in: window, filter: filter, limit: 1).first else {
+        guard let match = try findAll(in: window, filter: filter, limit: 1).first else {
             throw PeekError.elementNotFound
         }
         guard let total = AXBridge.numberOfCharacters(of: match.ref) else {
@@ -294,14 +353,15 @@ enum AccessibilityManager {
         y: Int
     ) throws -> AXNode? {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        let tree = buildTree(from: window, depth: 0)
+        let tree = try buildTree(from: window, depth: 0)
         return deepestNode(in: tree, x: x, y: y)
     }
 
     /// System-wide hit-test: returns the topmost AXNode at a screen point across any app or
     /// layer, and the pid owning it. Used by `peek_move` to identify what the cursor is hovering, including elements
     /// in apps not addressable by window (Dock, menu bar, status items). Returns nil if no
-    /// element is reported under the point — common over empty desktop / wallpaper.
+    /// element is reported under the point — common over empty desktop / wallpaper — and an
+    /// "unknown" node if there is one but it doesn't answer.
     ///
     /// The returned node has `value` stripped: hover-target identification needs role/title/
     /// description/frame, not the full text content of a hovered TextArea (which can be
@@ -309,7 +369,7 @@ enum AccessibilityManager {
     static func elementAtScreenPoint(x: CGFloat, y: CGFloat) throws -> (node: AXNode, pid: pid_t?)? {
         try PermissionManager.requireAccessibility()
         guard let element = AXBridge.elementAtSystemWide(x: x, y: y) else { return nil }
-        let node = AXBridge.nodeFromElement(element)
+        let node = (try? AXBridge.nodeFromElement(element, patience: 0)) ?? AXBridge.unansweredNode
         let stripped = AXNode(
             role: node.role,
             title: node.title,
@@ -323,10 +383,24 @@ enum AccessibilityManager {
     }
 
     /// DFS for elements matching `filter`, stopping after `limit` matches.
-    static func findAll(in element: AXUIElement, filter: ElementFilter, limit: Int? = nil) -> [ElementMatch] {
+    /// Throws `timeout` past `deadline`.
+    static func findAll(
+        in element: AXUIElement,
+        filter: ElementFilter,
+        limit: Int? = nil,
+        deadline: AXDeadline = AXDeadline()
+    ) throws -> [ElementMatch] {
         var results: [ElementMatch] = []
-        var walk = Walk(root: element)
-        searchAll(in: element, correction: nil, filter: filter, limit: limit, depth: 0, walk: &walk, results: &results)
+        var walk = Walk(root: element, deadline: deadline)
+        try searchAll(
+            in: element,
+            correction: nil,
+            filter: filter,
+            limit: limit,
+            depth: 0,
+            walk: &walk,
+            results: &results
+        )
         return results
     }
 
@@ -340,19 +414,19 @@ enum AccessibilityManager {
         depth: Int,
         walk: inout Walk,
         results: inout [ElementMatch]
-    ) {
+    ) throws {
         guard depth < maxDepth else { return }
         if let limit, results.count >= limit { return }
 
-        if AXBridge.elementMatches(element, filter) {
-            let node = AXBridge.nodeFromElement(element, correcting: correction)
+        if try walk.reader.matches(element, filter) {
+            let node = try walk.reader.node(of: element, correcting: correction)
             results.append(ElementMatch(ref: element, node: node, frameCorrection: correction))
             if let limit, results.count >= limit { return }
         }
 
-        let children = walk.children(of: element, correction: correction)
+        let children = try walk.children(of: element, correction: correction)
         for child in children.elements where walk.enter(child) {
-            searchAll(
+            try searchAll(
                 in: child, correction: children.correction, filter: filter, limit: limit,
                 depth: depth + 1, walk: &walk, results: &results
             )
@@ -370,11 +444,12 @@ enum AccessibilityManager {
         /// Only touch hosts can hold Device Hub's iOS content, so other apps skip the
         /// subrole read per element.
         private let detectsIOSContent: Bool
+        let reader: AXReader
 
-        init(root: AXUIElement) {
+        init(root: AXUIElement, deadline: AXDeadline) {
             self.visited = [root]
-            var pid: pid_t = 0
-            AXUIElementGetPid(root, &pid)
+            let pid = AXBridge.pid(of: root) ?? 0
+            self.reader = AXReader(target: pid, deadline: deadline)
             self.detectsIOSContent = TouchHost.owns(pid: pid)
         }
 
@@ -391,10 +466,15 @@ enum AccessibilityManager {
         func children(
             of element: AXUIElement,
             correction: TouchHost.FrameCorrection?
-        ) -> (elements: [AXUIElement], correction: TouchHost.FrameCorrection?) {
-            guard let children = AXBridge.children(of: element), !children.isEmpty else { return ([], correction) }
-            guard detectsIOSContent,
-                  let iOSContent = TouchHost.FrameCorrection.detect(contentGroup: element, children: children)
+        ) throws -> (elements: [AXUIElement], correction: TouchHost.FrameCorrection?) {
+            let children = try reader.children(of: element)
+            guard !children.isEmpty,
+                  detectsIOSContent,
+                  let iOSContent = try TouchHost.FrameCorrection.detect(
+                      contentGroup: element,
+                      children: children,
+                      deadline: reader.deadline
+                  )
             else { return (children, correction) }
             return (children, iOSContent)
         }

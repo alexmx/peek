@@ -32,13 +32,13 @@ struct MoveCommand: AsyncParsableCommand {
 
     @Option(
         name: .long,
-        help: "Number of intermediate moves between --from-* and --x/--y (default 1 = single jump). Only used when --from-x/--from-y are set."
+        help: "Number of intermediate moves between --from-* and --x/--y (default 1 = single jump, max 3000). Only used when --from-x/--from-y are set."
     )
     var steps: Int = 1
 
     @Option(
         name: .long,
-        help: "Milliseconds to sleep after the final move so hover state can settle / be captured. Default 0."
+        help: "Milliseconds to sleep after the final move so hover state can settle / be captured (max 30000). Default 0."
     )
     var dwellMs: Int = 0
 
@@ -48,8 +48,8 @@ struct MoveCommand: AsyncParsableCommand {
     func run() async throws {
         try await target.activate()
 
-        let clampedSteps = max(1, steps)
-        let clampedDwell = max(0, dwellMs)
+        let clampedSteps = InteractionManager.clampSteps(steps)
+        let clampedDwell = InteractionManager.clampDurationMs(dwellMs)
 
         await InteractionManager.move(
             fromX: fromX.map(Double.init),
@@ -57,7 +57,7 @@ struct MoveCommand: AsyncParsableCommand {
             toX: Double(x),
             toY: Double(y),
             steps: clampedSteps,
-            dwellMs: UInt32(clampedDwell)
+            dwellMs: clampedDwell
         )
 
         // Readbacks: OS-reported cursor position (verifies the synthetic event actually
@@ -71,7 +71,7 @@ struct MoveCommand: AsyncParsableCommand {
             fromX: fromX,
             fromY: fromY,
             steps: clampedSteps,
-            dwellMs: clampedDwell,
+            dwellMs: Int(clampedDwell),
             cursor: cursor,
             element: element,
             owner: owner

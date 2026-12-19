@@ -83,6 +83,23 @@ struct InteractionManagerTests {
         #expect(InteractionManager.clampHoldMs(-1) == 0)
     }
 
+    // MARK: - Gesture limits
+
+    @Test
+    func gestureDurationIsCapped() {
+        #expect(InteractionManager.clampDurationMs(-1) == 0)
+        #expect(InteractionManager.clampDurationMs(1200) == 1200)
+        #expect(InteractionManager.clampDurationMs(300_000) == 30000)
+        #expect(InteractionManager.clampDurationMs(.max) == 30000)
+    }
+
+    @Test
+    func gestureStepsAreCapped() {
+        #expect(InteractionManager.clampSteps(0) == 1)
+        #expect(InteractionManager.clampSteps(40) == 40)
+        #expect(InteractionManager.clampSteps(1_000_000) == 3000)
+    }
+
     // MARK: - Modifier keys
 
     typealias KeyEvent = InteractionManager.KeyEvent

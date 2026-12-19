@@ -36,21 +36,22 @@ struct ElementFilter {
     /// (`AXBridge.elementMatches`) only pays for the attributes it checks. `role` must be
     /// supplied without the "AX" prefix; a missing `enabled` counts as enabled.
     func matches(
-        role readRole: () -> String?,
-        title readTitle: () -> String?,
-        value readValue: () -> String?,
-        description readDescription: () -> String?,
-        enabled readEnabled: () -> Bool?
-    ) -> Bool {
-        if let role, readRole() != role { return false }
+        role readRole: () throws -> String?,
+        title readTitle: () throws -> String?,
+        value readValue: () throws -> String?,
+        description readDescription: () throws -> String?,
+        enabled readEnabled: () throws -> Bool?
+    ) rethrows -> Bool {
+        if let role, try readRole() != role { return false }
         if let title,
-           readTitle()?.localizedCaseInsensitiveContains(title) != true,
-           readDescription()?.localizedCaseInsensitiveContains(title) != true {
+           try readTitle()?.localizedCaseInsensitiveContains(title) != true,
+           try readDescription()?.localizedCaseInsensitiveContains(title) != true {
             return false
         }
-        if let value, readValue()?.localizedCaseInsensitiveContains(value) != true { return false }
-        if let description, readDescription()?.localizedCaseInsensitiveContains(description) != true { return false }
-        if let enabled, (readEnabled() ?? true) != enabled { return false }
+        if let value, try readValue()?.localizedCaseInsensitiveContains(value) != true { return false }
+        if let description,
+           try readDescription()?.localizedCaseInsensitiveContains(description) != true { return false }
+        if let enabled, try (readEnabled() ?? true) != enabled { return false }
         return true
     }
 

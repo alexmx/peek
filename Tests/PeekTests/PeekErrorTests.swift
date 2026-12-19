@@ -189,6 +189,24 @@ struct PeekErrorTests {
     }
 
     @Test
+    func appNotRespondingDescription() throws {
+        let error = PeekError.appNotResponding(42, "TestApp")
+        let description = try #require(error.errorDescription)
+        #expect(description.contains("TestApp"))
+        #expect(description.contains("42"))
+        #expect(description.localizedCaseInsensitiveContains("responding"))
+    }
+
+    /// Reported as a plain failure, the action would get repeated.
+    @Test
+    func actionNotVerifiedSaysTheActionWasPerformed() throws {
+        let description = try #require(PeekError.actionNotVerified("Press", "app is frozen").errorDescription)
+        #expect(description.contains("'Press' was performed"))
+        #expect(description.contains("Don't repeat"))
+        #expect(description.contains("app is frozen"))
+    }
+
+    @Test
     func windowHiddenDescription() throws {
         let error = PeekError.windowHidden(42)
         let description = try #require(error.errorDescription)
@@ -224,6 +242,9 @@ struct PeekErrorTests {
             .windowNotFound(123),
             .accessibilityNotTrusted,
             .windowNotAccessible(1),
+            .appNotResponding(1, "XYZ"),
+            .elementNotResponding,
+            .actionNotVerified("Press", "oops"),
             .failedToWrite("/tmp/test"),
             .elementNotFound,
             .actionFailed("Press", .actionUnsupported),

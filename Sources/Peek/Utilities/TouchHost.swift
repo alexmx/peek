@@ -122,14 +122,22 @@ enum TouchHost {
 
 extension TouchHost.FrameCorrection {
     /// The correction for the subtrees of `children` when `element` is Device Hub's iOS content
-    /// group and its frames come back rotated; nil otherwise. Reads the live accessibility tree.
-    static func detect(contentGroup element: AXUIElement, children: [AXUIElement]) -> Self? {
+    /// group and its frames come back rotated; nil otherwise. Reads the live accessibility tree
+    /// as part of a walk, whose `deadline` it keeps to.
+    static func detect(
+        contentGroup element: AXUIElement,
+        children: [AXUIElement],
+        deadline: AXDeadline
+    ) throws -> Self? {
         guard AXBridge.subrole(of: element) == TouchHost.iOSContentSubrole,
               let screen = AXBridge.frame(of: element) else { return nil }
-        return Self(
+        return try Self(
             screen: screen,
-            childFrames: children.compactMap(AXBridge.frame(of:)),
-            textFrames: textFrames(under: children)
+            childFrames: children.compactMap {
+                try deadline.check()
+                return AXBridge.frame(of: $0)
+            },
+            textFrames: textFrames(under: children, deadline: deadline)
         )
     }
 
@@ -139,16 +147,20 @@ extension TouchHost.FrameCorrection {
 
     /// Frames of the text elements (headings, static text) in the subtrees of `roots`,
     /// breadth-first so the sample spans the screen, visiting up to `textSampleLimit` elements.
-    private static func textFrames(under roots: [AXUIElement]) -> [CGRect] {
+    private static func textFrames(under roots: [AXUIElement], deadline: AXDeadline) -> [CGRect] {
         var queue = roots[...]
         var frames: [CGRect] = []
         var visited = 0
-        while let element = queue.popFirst(), visited < textSampleLimit {
+        while let element = queue.popFirst(), visited < textSampleLimit, !deadline.hasPassed {
             visited += 1
             if AXBridge.role(of: element).map(textRoles.contains) == true, let frame = AXBridge.frame(of: element) {
                 frames.append(frame)
             }
-            queue.append(contentsOf: AXBridge.children(of: element) ?? [])
+            do {
+                try queue.append(contentsOf: AXBridge.children(of: element) ?? [])
+            } catch {
+                break
+            }
         }
         return frames
     }

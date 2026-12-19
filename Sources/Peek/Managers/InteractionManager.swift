@@ -207,7 +207,7 @@ enum InteractionManager {
         // Self-heal: a target window is under the point but occluded — raise it.
         if let tw = onScreenWindowsFrontToBack().first(where: {
             $0.bounds.contains(point) && $0.pid == pid && (windowID == nil || $0.windowID == windowID)
-        }), let element = AXBridge.window(pid: pid, windowID: tw.windowID) {
+        }), let element = try AXBridge.window(pid: pid, windowID: tw.windowID) {
             AXBridge.raise(element)
             try await Delay.milliseconds(120) // let the window-server reorder
             if onTarget() { return }
@@ -222,7 +222,7 @@ enum InteractionManager {
     }
 
     /// Longest press hold `click`/`drag` accept, in ms. A long-press needs ~0.6s; the cap
-    /// keeps a gesture inside the MCP tool timeout.
+    /// keeps a mistyped value from holding the mouse button down for minutes.
     private static let maxHoldMs = 5000
 
     /// How long `drag` holds the press still before moving, unless the caller says otherwise.
@@ -231,6 +231,21 @@ enum InteractionManager {
     /// Clamp a caller-supplied hold to 0...maxHoldMs.
     static func clampHoldMs(_ ms: Int) -> Int {
         max(0, min(ms, maxHoldMs))
+    }
+
+    /// Longest `drag`, `scroll` or `move` pacing accepted, in ms, so a mistyped value can't
+    /// tie up the mouse for minutes.
+    private static let maxDurationMs = 30000
+
+    /// Clamp a caller-supplied gesture duration or dwell to 0...maxDurationMs.
+    static func clampDurationMs(_ ms: Int) -> UInt32 {
+        UInt32(max(0, min(ms, maxDurationMs)))
+    }
+
+    /// Clamp a caller-supplied step count to at least 1 and at most what fits in
+    /// `maxDurationMs` at the default 10ms per step.
+    static func clampSteps(_ steps: Int) -> Int {
+        max(1, min(steps, maxDurationMs / 10))
     }
 
     /// Click at screen coordinates. `count` posts that many consecutive click pairs
@@ -504,7 +519,7 @@ enum InteractionManager {
 
         // Resolve the step/duration pair, filling in whichever the caller omitted.
         let resolvedSteps = steps > 1 ? steps : max(2, Int(durationMs) / 16)
-        let resolvedDuration = durationMs > 0 ? durationMs : UInt32(resolvedSteps * 16)
+        let resolvedDuration = durationMs > 0 ? durationMs : clampDurationMs(resolvedSteps * 16)
         let sleepPerStepMs = Double(resolvedDuration) / Double(resolvedSteps)
 
         // Ease-in-out weights (∝ t·(1−t)): small at the ends, large in the middle.
@@ -714,7 +729,7 @@ enum InteractionManager {
         try PermissionManager.requireAccessibility()
 
         let window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
-        let matches = AccessibilityManager.findAll(in: window, filter: filter, limit: all ? nil : 1)
+        let matches = try AccessibilityManager.findAll(in: window, filter: filter, limit: all ? nil : 1)
 
         guard !matches.isEmpty else {
             throw PeekError.elementNotFound
@@ -748,6 +763,14 @@ enum InteractionManager {
         func snapshot() throws -> AXNode {
             try AccessibilityManager.inspect(pid: pid, windowID: windowID, maxDepth: depth)
         }
+        // The action has landed by now. A bare read error would look like it hadn't.
+        func snapshotAfterAction() throws -> AXNode {
+            do {
+                return try snapshot()
+            } catch {
+                throw PeekError.actionNotVerified(action, error.localizedDescription)
+            }
+        }
 
         let before = verify == .diff ? try snapshot().flattened : []
         let nodes = try await performAction(
@@ -759,10 +782,10 @@ enum InteractionManager {
             return .performed(nodes, all: all)
         case .tree:
             try await Delay.seconds(settleDelay)
-            return try .tree(ActionTreeResult(action: nodes, resultTree: snapshot()))
+            return try .tree(ActionTreeResult(action: nodes, resultTree: snapshotAfterAction()))
         case .diff:
             try await Delay.seconds(settleDelay)
-            let after = try snapshot().flattened
+            let after = try snapshotAfterAction().flattened
             return .diff(ActionDiffResult(
                 action: nodes,
                 diff: TreeDiff(before: before, after: after)

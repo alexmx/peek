@@ -1,0 +1,59 @@
+import ApplicationServices
+
+/// Reads elements for one walk over an accessibility tree, deciding what an unanswered read
+/// means for it. The walk stops at its deadline, or when the app it reads doesn't respond.
+///
+/// An element that doesn't answer in a responding app reads as unknown, unmatched or childless
+/// and the walk goes on. So do the elements of another process that doesn't respond: a tree
+/// can hold some (macOS 27's MenuBarAgent hosts other apps' status items). Such a process
+/// isn't waited for, nor asked again, since every unanswered read takes ~1.5s.
+final class AXReader {
+    private let target: pid_t
+    let deadline: AXDeadline
+    private var silentProcesses: Set<pid_t> = []
+
+    /// `target` is the app whose silence ends the walk.
+    init(target: pid_t, deadline: AXDeadline = AXDeadline()) {
+        self.target = target
+        self.deadline = deadline
+    }
+
+    func node(of element: AXUIElement, correcting correction: TouchHost.FrameCorrection? = nil) throws -> AXNode {
+        try read(element, otherwise: AXBridge.unansweredNode) {
+            try AXBridge.nodeFromElement(element, correcting: correction, patience: $0)
+        }
+    }
+
+    func children(of element: AXUIElement) throws -> [AXUIElement] {
+        try read(element, otherwise: []) { try AXBridge.children(of: element, patience: $0) ?? [] }
+    }
+
+    func matches(_ element: AXUIElement, _ filter: ElementFilter) throws -> Bool {
+        try read(element, otherwise: false) { try AXBridge.elementMatches(element, filter, patience: $0) }
+    }
+
+    func menuShortcut(of element: AXUIElement) throws -> String? {
+        try read(element, otherwise: nil) { try AXBridge.menuShortcut(of: element, patience: $0) }
+    }
+
+    /// Run `body`, which reads `element` and gets the patience to have with its app. Returns
+    /// `fallback` if the element, or another process owning it, doesn't answer; throws
+    /// `appNotResponding` if the target doesn't, and `timeout` past the deadline.
+    func read<T>(
+        _ element: AXUIElement,
+        otherwise fallback: @autoclosure () -> T,
+        _ body: (_ patience: TimeInterval) throws -> T
+    ) throws -> T {
+        try deadline.check()
+        let owner = AXBridge.pid(of: element)
+        if let owner, silentProcesses.contains(owner) { return fallback() }
+        do {
+            return try body(owner == target ? AXBridge.defaultPatience : 0)
+        } catch PeekError.appNotResponding(let pid, _) where pid != target {
+            silentProcesses.insert(pid)
+            return fallback()
+        } catch PeekError.elementNotResponding {
+            return fallback()
+        }
+    }
+}

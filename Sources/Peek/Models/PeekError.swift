@@ -6,12 +6,15 @@ enum PeekError: LocalizedError {
     case windowNotFound(CGWindowID)
     case accessibilityNotTrusted
     case windowNotAccessible(CGWindowID)
+    case appNotResponding(pid_t, String)
+    case elementNotResponding
     case failedToWrite(String)
     case elementNotFound
     case noTextContent
     case substringNotFound(String)
     case coordinateOffTarget(x: Int, y: Int, target: String, actual: String)
     case actionFailed(String, AXError)
+    case actionNotVerified(String, String)
     case noMenuBar(pid_t)
     case noExtrasMenuBar(pid_t)
     case menuItemNotFound(String)
@@ -37,6 +40,10 @@ enum PeekError: LocalizedError {
             "Accessibility permission not granted. Enable it in System Settings > Privacy & Security > Accessibility."
         case .windowNotAccessible(let id):
             "Window \(id) isn't reachable through accessibility — it's likely a background tab, minimized, or on another Space. Bring it to the front (select its tab, or peek_activate it), then retry."
+        case .appNotResponding(let pid, let name):
+            "'\(name)' (pid \(pid)) isn't responding to accessibility requests. It may be frozen or busy — wait a moment and retry. If it works normally otherwise, it may not support accessibility: use peek_capture and coordinate clicks instead."
+        case .elementNotResponding:
+            "The app is running, but the element being read didn't answer. Wait a moment and retry."
         case .failedToWrite(let path):
             "Failed to write to \(path)"
         case .elementNotFound:
@@ -49,6 +56,8 @@ enum PeekError: LocalizedError {
             "Coordinate (\(x), \(y)) is over '\(actual)', not the target '\(target)'. The target window is occluded or the coordinates are stale — re-read frames with peek_find, or pass window_id to disambiguate."
         case .actionFailed(let action, let error):
             "Action '\(action)' failed: \(error.label). Try a different action for this element role."
+        case .actionNotVerified(let action, let reason):
+            "'\(action)' was performed, but the result couldn't be read. Don't repeat it before checking the current state with peek_find or peek_capture. Reason: \(reason)"
         case .noMenuBar(let pid):
             "No menu bar found for process \(pid)."
         case .noExtrasMenuBar(let pid):
@@ -76,7 +85,7 @@ enum PeekError: LocalizedError {
                 "Action '\(action)' is not supported on this element. Supported actions: \(supported.joined(separator: ", "))."
             }
         case .timeout(let op, let seconds):
-            "Operation '\(op)' timed out after \(String(format: "%.1f", seconds))s. The target app may be unresponsive or the accessibility tree may be very large; try narrowing with role/title filters, lowering depth, or retrying."
+            "Operation '\(op)' timed out after \(String(format: "%.1f", seconds))s. The target app may be unresponsive or the accessibility tree may be very large; try a narrower read (role/title filters, a lower depth, a menu path) or retry."
         case .windowHidden(let id):
             "Window \(id) cannot be captured because it's off-screen or its app is hidden. Call peek_activate first, then retry the capture."
         case .appNotFound(let identifier):

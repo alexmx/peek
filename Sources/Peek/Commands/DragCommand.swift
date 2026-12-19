@@ -27,10 +27,13 @@ struct DragCommand: AsyncParsableCommand {
     )
     var holdMs: Int = InteractionManager.defaultDragHoldMs
 
-    @Option(name: .long, help: "Number of intermediate moves along the path (default 10-40, by distance)")
+    @Option(name: .long, help: "Number of intermediate moves along the path (default 10-40, by distance; max 3000)")
     var steps: Int?
 
-    @Option(name: .long, help: "Wall-clock duration in ms of the move (0 = 10ms per step). Pairs with --steps")
+    @Option(
+        name: .long,
+        help: "Wall-clock duration in ms of the move (0 = 10ms per step, max 30000). Pairs with --steps"
+    )
     var durationMs: Int = 0
 
     @Option(name: .long, help: "Output format")
@@ -44,8 +47,8 @@ struct DragCommand: AsyncParsableCommand {
             fromX: Double(fromX), fromY: Double(fromY),
             toX: Double(toX), toY: Double(toY),
             pressHoldMs: Double(InteractionManager.clampHoldMs(holdMs)),
-            steps: steps.map { max(1, $0) },
-            durationMs: UInt32(max(0, durationMs))
+            steps: steps.map(InteractionManager.clampSteps),
+            durationMs: InteractionManager.clampDurationMs(durationMs)
         )
 
         let result = DragResult(fromX: fromX, fromY: fromY, toX: toX, toY: toY)

@@ -43,13 +43,13 @@ struct ScrollCommand: AsyncParsableCommand {
 
     @Option(
         name: .long,
-        help: "Spread the scroll across N events for smooth accel/decel motion (wheel default 1 = instant jump; swipes are always paced)"
+        help: "Spread the scroll across N events for smooth accel/decel motion (wheel default 1 = instant jump; swipes are always paced; max 3000)"
     )
     var steps: Int = 1
 
     @Option(
         name: .long,
-        help: "Wall-clock duration in ms of the scroll (wheel: implies smooth; swipe default 300-1000). Pairs with --steps"
+        help: "Wall-clock duration in ms of the scroll (wheel: implies smooth; swipe default 300-1000; max 30000). Pairs with --steps"
     )
     var durationMs: Int = 0
 
@@ -65,7 +65,8 @@ struct ScrollCommand: AsyncParsableCommand {
             x: x, y: y,
             deltaX: Int32(clamping: deltaX), deltaY: Int32(clamping: deltaY),
             mode: mode,
-            steps: max(1, steps), durationMs: UInt32(max(0, durationMs))
+            steps: InteractionManager.clampSteps(steps),
+            durationMs: InteractionManager.clampDurationMs(durationMs)
         )
 
         let result = ScrollResult(x: x, y: y, deltaX: deltaX, deltaY: deltaY, mode: mode)
