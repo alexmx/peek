@@ -13,11 +13,15 @@ enum PeekTools {
     }()
 
     private static func json(_ value: some Encodable) throws -> MCPToolResult {
+        try .text(jsonText(value))
+    }
+
+    private static func jsonText(_ value: some Encodable) throws -> String {
         let data = try jsonEncoder.encode(value)
         guard let string = String(data: data, encoding: .utf8) else {
             throw PeekError.encodingFailed
         }
-        return .text(string)
+        return string
     }
 
     /// Soft-cap on the menu tree response when called without `find`/`path`/`click`.
@@ -497,6 +501,7 @@ enum PeekTools {
             capture,
             menu,
             wait,
+            run,
             doctor
         ]
     }
@@ -793,6 +798,98 @@ enum PeekTools {
             }
         )
         return try json(match)
+    }
+
+    /// Decoded by `RunPlan`, so a run is checked exactly as `peek run` checks it. The library
+    /// asks for Codable but only ever decodes arguments.
+    struct RunArgs: Codable {
+        let plan: RunPlan
+
+        init(from decoder: Decoder) throws {
+            self.plan = try RunPlan(from: decoder)
+        }
+
+        func encode(to _: Encoder) throws {
+            throw PeekError.encodingFailed
+        }
+    }
+
+    private static let runSchema = MCPSchema(
+        properties: [
+            "app": .string("App name (case-insensitive substring). Give exactly one of app, pid or window_id"),
+            "pid": .integer("Process ID"),
+            "window_id": .integer("Window ID (from peek_apps). Keeps every step on this window"),
+            "steps": .array("Steps, run in order", items: .object(
+                properties: [
+                    "do": .string(
+                        "expect: wait for an element. press: AX Press. click/scroll: at an element's centre or x/y (scroll a ScrollArea: its content's centre is usually off screen). type: text into the focused field. key: one chord. capture: screenshot",
+                        enum: RunStep.Kind.allCases.map(\.rawValue)
+                    ),
+                    "role": .string(
+                        "Element filter: role, exact (e.g. Button). Filters apply to expect, press, click, scroll"
+                    ),
+                    "title": .string("Element filter: title or description (case-insensitive substring)"),
+                    "value": .string("Element filter: value (case-insensitive substring)"),
+                    "desc": .string("Element filter: description (case-insensitive substring)"),
+                    "timeout": .number("Seconds to wait for the element (default 2)"),
+                    "absent": .boolean(
+                        "expect: wait until none of the app's windows has the element. Background tabs and windows on another Space can't be read; a window macOS lists but can't read (an app's last window closed but kept) fails the step"
+                    ),
+                    "x": .integer("click/scroll: screen X, instead of an element"),
+                    "y": .integer("click/scroll: screen Y, instead of an element"),
+                    "dx": .integer("click/scroll: offset from the element's centre"),
+                    "dy": .integer("click/scroll: offset from the element's centre"),
+                    "button": .string("click: mouse button (default left)", enum: ["left", "right"]),
+                    "count": .integer("click: 1, 2 or 3 (default 1)"),
+                    "modifiers": .array("click/key: cmd, shift, option, control, fn", items: .string()),
+                    "delta_y": .integer("scroll: points, positive = down"),
+                    "delta_x": .integer("scroll: points, positive = right"),
+                    "text": .string("type: the text"),
+                    "key": .string("key: one character or a name (return, escape, tab, delete, up, f1…)"),
+                    "output": .string("capture: file path. Without it the image is returned inline")
+                ],
+                required: ["do"]
+            ))
+        ],
+        required: ["steps"]
+    )
+
+    static let run = MCPTool(
+        name: "peek_run",
+        description: "Run several UI steps in one call, stopping at the first that fails. Use it instead of separate calls once you know the labels: press, check the result, capture. Steps naming an element wait for it, so no expect is needed before a press. Returns a one-line summary (OK, or FAILED at step N and why), then an entry per step with the label it matched. A failed run is NOT a tool error: check `ok`, then `failure` for the step, the reason, similar labels on screen and a screenshot. Steps after the failure are not run. All steps are validated before the first one runs.",
+        schema: runSchema
+    ) { (args: RunArgs) in
+        // One at a time: runs share the keyboard and the front app, so another run's typing
+        // would land in this one's app.
+        let report = try await runTurns.withTurn {
+            try await StepRunner.run(args.plan.steps, actions: .live(for: args.plan))
+        }
+        return try runResult(report, steps: args.plan.steps)
+    }
+
+    private static let runTurns = Turns()
+
+    /// The outcome in one line, so it's read first; the report; then the images the caller
+    /// didn't ask to have in a file, each after a line saying which step it's from.
+    static func runResult(_ report: RunReport, steps: [RunStep]) throws -> MCPToolResult {
+        var content = try [MCPContent.text(report.summary), .text(jsonText(report))]
+        func attach(_ path: String, as title: String) {
+            guard let data = FileManager.default.contents(atPath: path) else {
+                content.append(.text("\(title): couldn't read \(path)"))
+                return
+            }
+            content.append(.text("\(title):"))
+            content.append(.image(data: data, mimeType: "image/png"))
+        }
+        for (result, step) in zip(report.steps, steps) {
+            if case .capture(output: nil) = step.action, let path = result.capture {
+                attach(path, as: "Step \(result.step) capture")
+            }
+        }
+        if let failure = report.failure, let path = failure.screenshot {
+            attach(path, as: "Window after step \(failure.step) failed")
+        }
+        return .content(content)
     }
 
     static let doctor = MCPTool(

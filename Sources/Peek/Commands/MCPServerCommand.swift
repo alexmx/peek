@@ -22,7 +22,7 @@ struct MCPServerCommand: AsyncParsableCommand {
         let server = MCPServer(
             name: "peek",
             version: peekVersion,
-            description: "Control any macOS app via the accessibility API. Discover with peek_launch or peek_apps; learn structure with peek_find (for labeled elements) or peek_tree (for unfamiliar UI); act with peek_action. Habits that cut tool-call counts: peek_key for shortcuts (⌘S, Esc, arrows); peek_type for character sequences; peek_action verify='diff' to act+verify in one call; peek_drag for gestures peek_click can't express. peek_find/peek_tree return SCREEN coords; peek_capture crop is WINDOW-relative (subtract window frame origin).",
+            description: "Control any macOS app via the accessibility API. Discover with peek_launch or peek_apps; learn structure with peek_find (for labeled elements) or peek_tree (for unfamiliar UI); act with peek_action. Habits that cut tool-call counts: peek_key for shortcuts (⌘S, Esc, arrows); peek_type for character sequences; peek_action verify='diff' to act+verify in one call; peek_run for a known sequence of steps; peek_drag for gestures peek_click can't express. peek_find/peek_tree return SCREEN coords; peek_capture crop is WINDOW-relative (subtract window frame origin).",
             tools: PeekTools.all
         )
         await server.run()
