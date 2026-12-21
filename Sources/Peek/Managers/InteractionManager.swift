@@ -104,16 +104,18 @@ enum InteractionManager {
     private static let settleMs: Double = 20
 
     /// Run `request`, then poll until `isDone` holds (plus a short settle), retrying once —
-    /// cooperative activation occasionally drops the first request. Throws
-    /// `activationFailed` if both attempts (0.5s, then 0.3s) time out.
+    /// cooperative activation occasionally drops the first request, and refuses it outright
+    /// for some apps, so the retry also asks the app itself through accessibility. Throws
+    /// `activationFailed` if both attempts (0.5s each) time out.
     private static func requestActivation(
         pid: pid_t,
         name: String,
         request: () -> Void,
         until isDone: () -> Bool
     ) async throws {
-        for timeout: TimeInterval in [0.5, 0.3] {
+        for (attempt, timeout) in [0.5, 0.5].enumerated() {
             request()
+            if attempt > 0 { AXBridge.bringToFront(pid: pid) }
             let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
                 if isDone() {

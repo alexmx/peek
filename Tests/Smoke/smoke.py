@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke scenarios for `peek run` and the `peek_run` MCP tool, against a real app.
+"""Smoke scenarios for `peek run`, the `peek_run` MCP tool and activation, against a real app.
 
 Builds peek and SmokeApp (a small app whose buttons set up each scenario), then runs every
 scenario through the CLI or the MCP server against a fresh copy of the app, and prints PASS
@@ -53,10 +53,18 @@ class Smoke:
                 "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>"
             )
 
-    def launch(self):
-        """Start a fresh SmokeApp, in front, and return its pid and log path."""
+    def launch(self, unbundled=False):
+        """Start a fresh SmokeApp and return its pid and log path. It comes to the front, unless
+        `unbundled`: then it runs as a bare executable outside the app bundle, as a quick build
+        does, and stays behind."""
         log = os.path.join(self.work, "log-%d" % len(self.pids))
-        subprocess.run(["open", "-n", self.bundle, "--args", log], check=True)
+        if unbundled:
+            bare = os.path.join(self.work, "SmokeAppBare")
+            if not os.path.exists(bare):
+                shutil.copy(os.path.join(self.bundle, "Contents", "MacOS", "SmokeApp"), bare)
+            subprocess.Popen([bare, log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.run(["open", "-n", self.bundle, "--args", log], check=True)
         pid = None
         for _ in range(100):
             lines = read_lines(log)
@@ -349,6 +357,30 @@ def mcp_runs_take_turns(smoke):
     check(finished[1] - finished[0] >= 0.8, "they overlapped: %.1fs and %.1fs" % tuple(finished))
 
 
+def an_unbundled_app_is_brought_forward(smoke):
+    """macOS refuses an ordinary request to bring forward an app that isn't in a bundle;
+    activate and a click with a target must still reach it."""
+    smoke.launch()
+    behind, log = smoke.launch(unbundled=True)
+    activated = subprocess.run([smoke.peek, "activate", "--pid", str(behind)], capture_output=True, text=True)
+    check(activated.returncode == 0, "activate failed: " + activated.stderr.strip())
+    found = subprocess.run(
+        [smoke.peek, "find", "--pid", str(behind), "--title", "Count", "--limit", "1", "--format", "json"],
+        capture_output=True, text=True, check=True,
+    )
+    frame = json.loads(found.stdout)[0]["frame"]
+    x, y = frame["x"] + frame["width"] // 2, frame["y"] + frame["height"] // 2
+    clicked = subprocess.run(
+        [smoke.peek, "click", "--pid", str(behind), "--x", str(x), "--y", str(y)], capture_output=True, text=True
+    )
+    check(clicked.returncode == 0, "click failed: " + clicked.stderr.strip())
+    for _ in range(10):  # the app handles the click after peek returns
+        if presses(log):
+            break
+        time.sleep(0.1)
+    check(presses(log) == 1, "Count was pressed %d times" % presses(log))
+
+
 SCENARIOS = [
     every_step_passes,
     a_wrong_label_stops_the_run,
@@ -366,6 +398,7 @@ SCENARIOS = [
     absent_fails_on_a_background_tab,
     a_bad_step_runs_nothing,
     two_targets_are_rejected,
+    an_unbundled_app_is_brought_forward,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,
 ]

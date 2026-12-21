@@ -436,6 +436,13 @@ enum AXBridge {
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     }
 
+    /// Ask the app itself to come to the front, by setting its AXFrontmost. macOS refuses an
+    /// ordinary activation request for some apps (a bare executable outside an app bundle); the
+    /// app honours this one, since it activates itself.
+    static func bringToFront(pid: pid_t) {
+        AXUIElementSetAttributeValue(application(pid: pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
     // MARK: - Parameterized Text Attributes
 
     /// Roles whose text content may live behind parameterized attributes
