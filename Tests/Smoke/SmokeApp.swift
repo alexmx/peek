@@ -1,0 +1,161 @@
+import AppKit
+
+// The app `smoke.py` drives with `peek run`. Each button sets up one scenario. It has no
+// menus, so a keystroke that reaches it by mistake can't close or quit anything.
+//
+// Usage: SmokeApp <log file>. The log gets "pid <n>" at launch and "pressed <n>" per press of
+// Count, so the script can tell what actually happened.
+
+@MainActor
+final class SmokeApp: NSObject, NSApplicationDelegate {
+    private let log: FileHandle?
+    private var window: NSWindow!
+    private var extraWindows: [NSWindow] = []
+    private let status = NSTextField(labelWithString: "Idle")
+    private let field = NSTextField(string: "")
+    private var presses = 0
+
+    init(logPath: String) {
+        FileManager.default.createFile(atPath: logPath, contents: nil)
+        self.log = FileHandle(forWritingAtPath: logPath)
+    }
+
+    private func write(_ line: String) {
+        log?.write(Data("\(line)\n".utf8))
+    }
+
+    func applicationDidFinishLaunching(_: Notification) {
+        window = makeWindow(title: "SmokeApp", x: 120)
+        let buttons: [(String, Selector)] = [
+            ("Count", #selector(count)), ("Show Later", #selector(showLater)),
+            ("Remove Me", #selector(removeMe(_:))), ("Open Window", #selector(openWindow)),
+            ("Open Tab", #selector(openTab)), ("Freeze", #selector(freeze)),
+            ("Quit Soon", #selector(quitSoon)), ("Close Me", #selector(closeMe)),
+            ("Round 2", #selector(count)), ("Round 20", #selector(count)),
+            ("Add Slow", #selector(addSlow))
+        ]
+        for (index, (title, action)) in buttons.enumerated() {
+            add(title, y: 410 - index * 36, action)
+        }
+
+        status.frame = NSRect(x: 240, y: 410, width: 160, height: 24)
+        field.frame = NSRect(x: 240, y: 370, width: 160, height: 24)
+        let scroll = NSScrollView(frame: NSRect(x: 240, y: 60, width: 160, height: 280))
+        scroll.hasVerticalScroller = true
+        let text = NSTextView(frame: scroll.bounds)
+        text.string = (1...300).map { "Line \($0)" }.joined(separator: "\n")
+        text.isEditable = false
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        scroll.documentView = text
+        text.sizeToFit()
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.status.stringValue = scroll.contentView.bounds.minY > 50 ? "Scrolled" : "Top"
+            }
+        }
+        for view in [status, field, scroll] {
+            window.contentView?.addSubview(view)
+        }
+
+        write("pid \(ProcessInfo.processInfo.processIdentifier)")
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    private func makeWindow(title: String, x: Int) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: x, y: 260, width: 420, height: 450),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false
+        )
+        window.title = title
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .preferred
+        return window
+    }
+
+    private func add(_ title: String, y: Int, _ action: Selector) {
+        let button = NSButton(title: title, target: self, action: action)
+        button.frame = NSRect(x: 20, y: y, width: 200, height: 26)
+        window.contentView?.addSubview(button)
+    }
+
+    @objc private func count() {
+        presses += 1
+        status.stringValue = "Pressed \(presses)"
+        write("pressed \(presses)")
+    }
+
+    @objc private func showLater() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            self.add("Late Button", y: 20, #selector(self.count))
+        }
+    }
+
+    @objc private func removeMe(_ sender: NSButton) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { sender.removeFromSuperview() }
+    }
+
+    @objc private func openWindow() {
+        let other = makeWindow(title: "Second", x: 160)
+        other.tabbingMode = .disallowed
+        let label = NSTextField(labelWithString: "In the second window")
+        label.frame = NSRect(x: 20, y: 400, width: 300, height: 24)
+        let close = NSButton(title: "Close Second", target: self, action: #selector(closeSecond))
+        close.frame = NSRect(x: 20, y: 360, width: 200, height: 26)
+        other.contentView?.addSubview(label)
+        other.contentView?.addSubview(close)
+        extraWindows.append(other)
+        other.makeKeyAndOrderFront(nil)
+    }
+
+    /// Opens a tab in front of the main window, which becomes a background tab.
+    @objc private func openTab() {
+        let tab = makeWindow(title: "Tab", x: 120)
+        extraWindows.append(tab)
+        window.addTabbedWindow(tab, ordered: .above)
+        tab.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func freeze() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { sleep(30) }
+    }
+
+    @objc private func quitSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
+    }
+
+    @objc private func closeMe() {
+        window.close()
+    }
+
+    @objc private func closeSecond() {
+        extraWindows.first { $0.title == "Second" }?.close()
+    }
+
+    /// Adds, last in the window, a button whose label takes 2s to read.
+    @objc private func addSlow() {
+        let slow = SlowButton(title: "Slow", target: nil, action: nil)
+        slow.frame = NSRect(x: 240, y: 20, width: 100, height: 26)
+        window.contentView?.addSubview(slow)
+    }
+}
+
+/// A button that takes 2s to tell accessibility its title, like an app busy drawing a large view.
+final class SlowButton: NSButton {
+    override func accessibilityTitle() -> String? {
+        Thread.sleep(forTimeInterval: 2)
+        return "Slow"
+    }
+}
+
+MainActor.assumeIsolated {
+    let arguments = CommandLine.arguments
+    let app = SmokeApp(logPath: arguments.count > 1 ? arguments[1] : "/dev/null")
+    NSApplication.shared.delegate = app
+    NSApplication.shared.setActivationPolicy(.regular)
+    NSApplication.shared.run()
+}

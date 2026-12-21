@@ -18,7 +18,8 @@ peek/
 │   │   └── PeekTools.swift          # MCP tool definitions, mirrors CLI 1:1
 │   └── Utilities/                   # AX helpers, key mapping, output formatting
 └── Tests/
-    └── PeekTests/                   # Unit tests (Swift Testing), run by `swift test`
+    ├── PeekTests/                   # Unit tests (Swift Testing), run by `swift test`
+    └── Smoke/                       # `peek run` scenarios against a real app (see Verify)
 ```
 
 ## Build & Run
@@ -132,6 +133,14 @@ An accessibility read can't be interrupted: racing it against a timer still wait
 ```bash
 swiftformat --lint . && swift test
 ```
+
+After changing `run`/`peek_run`, the window and element search, targeting or activation, also run the smoke scenarios against a real app:
+
+```bash
+Tests/Smoke/smoke.py            # or name scenarios; --peek PATH tests another build
+```
+
+It builds peek and `Tests/Smoke/SmokeApp.swift`, and takes over the mouse and keyboard for under a minute, so it isn't part of `swift test` or CI. It needs Accessibility and Screen Recording for the terminal. Keystrokes go only to SmokeApp, which has no menus.
 
 ## Formatting
 

@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Smoke scenarios for `peek run` and the `peek_run` MCP tool, against a real app.
+
+Builds peek and SmokeApp (a small app whose buttons set up each scenario), then runs every
+scenario through the CLI or the MCP server against a fresh copy of the app, and prints PASS
+or FAIL for each. Exits 1 if any fails.
+
+Needs Accessibility and Screen Recording permission for the terminal, and a logged-in
+screen. It takes over the mouse and keyboard for under a minute: don't type meanwhile.
+Keystrokes go only to SmokeApp, which has no menus, and a run stops if it can't bring
+SmokeApp to the front.
+
+Usage: Tests/Smoke/smoke.py [--peek PATH] [scenario ...]
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SCREENSHOTS = "/tmp/peek"
+
+
+class Smoke:
+    """Builds the app and peek, launches the app, and runs peek against it."""
+
+    def __init__(self, peek):
+        self.work = tempfile.mkdtemp(prefix="peek-smoke-")
+        self.peek = peek
+        self.pids = []
+        self.bundle = os.path.join(self.work, "SmokeApp.app")
+
+    def build(self):
+        if self.peek is None:
+            run_or_explain(["swift", "build"], cwd=ROOT)
+            self.peek = os.path.join(ROOT, ".build", "debug", "peek")
+        binary = os.path.join(self.bundle, "Contents", "MacOS")
+        os.makedirs(binary)
+        run_or_explain(["swiftc", "-O", os.path.join(ROOT, "Tests", "Smoke", "SmokeApp.swift"), "-o",
+                        os.path.join(binary, "SmokeApp")])
+        with open(os.path.join(self.bundle, "Contents", "Info.plist"), "w") as plist:
+            plist.write(
+                '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
+                "<key>CFBundleIdentifier</key><string>dev.peek.smoke</string>"
+                "<key>CFBundleExecutable</key><string>SmokeApp</string>"
+                "<key>CFBundleName</key><string>SmokeApp</string>"
+                "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>"
+            )
+
+    def launch(self):
+        """Start a fresh SmokeApp, in front, and return its pid and log path."""
+        log = os.path.join(self.work, "log-%d" % len(self.pids))
+        subprocess.run(["open", "-n", self.bundle, "--args", log], check=True)
+        pid = None
+        for _ in range(100):
+            lines = read_lines(log)
+            if lines and lines[0].startswith("pid "):
+                pid = int(lines[0].split()[1])
+                break
+            time.sleep(0.1)
+        if pid is None:
+            raise AssertionError("SmokeApp didn't start")
+        self.pids.append(pid)
+        for _ in range(50):
+            found = subprocess.run(
+                [self.peek, "find", "--pid", str(pid), "--title", "Count", "--limit", "1"], capture_output=True
+            )
+            if found.returncode == 0:
+                return pid, log
+            time.sleep(0.1)
+        raise AssertionError("SmokeApp's window didn't appear")
+
+    def run(self, plan):
+        """`peek run` with `plan`: (exit code, parsed report or None, stderr)."""
+        result = subprocess.run(
+            [self.peek, "run", "--format", "json"], input=json.dumps(plan), capture_output=True, text=True,
+            timeout=150,
+        )
+        report = json.loads(result.stdout) if result.stdout.strip() else None
+        return result.returncode, report, result.stderr
+
+    def clean_up(self):
+        for pid in self.pids:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+            prefix = "run_%d_" % pid
+            for name in os.listdir(SCREENSHOTS) if os.path.isdir(SCREENSHOTS) else []:
+                if name.startswith(prefix):
+                    os.remove(os.path.join(SCREENSHOTS, name))
+        shutil.rmtree(self.work, ignore_errors=True)
+
+
+class MCP:
+    """A peek MCP server, spoken to over stdio."""
+
+    def __init__(self, peek):
+        self.server = subprocess.Popen(
+            [peek, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+        )
+        self.next_id = 0
+        self.send("initialize", {
+            "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "1"}
+        })
+        self.receive()
+        self.server.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+        self.server.stdin.flush()
+
+    def send(self, method, params):
+        self.next_id += 1
+        message = {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}
+        self.server.stdin.write(json.dumps(message) + "\n")
+        self.server.stdin.flush()
+        return self.next_id
+
+    def receive(self):
+        return json.loads(self.server.stdout.readline())
+
+    def run(self, plan):
+        self.send("tools/call", {"name": "peek_run", "arguments": plan})
+        return self.receive()["result"]
+
+    def close(self):
+        self.server.stdin.close()
+        try:
+            self.server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.server.kill()
+            self.server.wait()
+
+
+def run_or_explain(command, cwd=None):
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit("%s failed:\n%s%s" % (" ".join(command[:2]), result.stdout, result.stderr))
+
+
+def read_lines(path):
+    try:
+        with open(path) as file:
+            return file.read().split("\n")
+    except FileNotFoundError:
+        return []
+
+
+def presses(log):
+    return len([line for line in read_lines(log) if line.startswith("pressed")])
+
+
+def check(condition, message, report=None):
+    if not condition:
+        detail = "\n" + json.dumps(report, indent=2) if report is not None else ""
+        raise AssertionError(message + detail)
+
+
+def press(title, **fields):
+    return dict({"do": "press", "title": title}, **fields)
+
+
+def expect(**fields):
+    return dict({"do": "expect"}, **fields)
+
+
+# MARK: - Scenarios
+
+
+def every_step_passes(smoke):
+    pid, log = smoke.launch()
+    output = os.path.join(smoke.work, "full.png")
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Count"),
+        expect(value="Pressed 1"),
+        {"do": "click", "role": "TextField"},
+        {"do": "type", "text": "Hello"},
+        expect(role="TextField", value="Hello"),
+        {"do": "key", "key": "delete"},
+        expect(role="TextField", value="Hello", absent=True),
+        {"do": "scroll", "role": "ScrollArea", "delta_y": 600},
+        expect(value="Scrolled"),
+        {"do": "capture", "output": output},
+    ]})
+    check(code == 0 and report["ok"], "the run failed", report)
+    check(presses(log) == 1, "Count was pressed %d times" % presses(log))
+    check(os.path.getsize(output) > 0, "no capture")
+
+
+def a_wrong_label_stops_the_run(smoke):
+    pid, log = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Cuont", timeout=0.3), press("Count")]})
+    failure = report["failure"]
+    check(code == 1 and failure["reason"] == "element not found", "wrong failure", report)
+    check("Count" in failure.get("similar", []), "Count not suggested", report)
+    check(os.path.isfile(failure["screenshot"]), "no screenshot", report)
+    check([s["status"] for s in report["steps"]] == ["failed", "not run"], "wrong statuses", report)
+    check(presses(log) == 0, "a step after the failure ran")
+
+
+def a_late_element_is_waited_for(smoke):
+    pid, log = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Show Later"), press("Late Button", timeout=4)]})
+    check(code == 0, "the run failed", report)
+    check(presses(log) == 1, "Late Button was pressed %d times" % presses(log))
+
+
+def several_matches_are_named(smoke):
+    pid, log = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Round 2")]})
+    check(code == 0 and 'others: "Round 20"' in report["steps"][0]["detail"], "no note", report)
+    check(presses(log) == 1, "pressed %d times" % presses(log))
+
+
+def absent_waits_until_gone(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Remove Me"), expect(title="Remove Me", absent=True)
+    ]})
+    check(code == 0, "the run failed", report)
+    check("never matched" not in report["steps"][1]["detail"], "spelling warning", report)
+
+
+def absent_is_not_fooled_by_a_window_on_top(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Window"), expect(title="Remove Me", absent=True, timeout=0.5)
+    ]})
+    check(code == 1 and report["failure"]["reason"] == "element still present", "passed", report)
+
+
+def absent_passes_once_a_window_closes(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Window"), press("Close Second"), expect(role="Window", title="Second", absent=True)
+    ]})
+    check(code == 0, "the run failed", report)
+
+
+def absent_cannot_read_a_closed_but_kept_window(smoke):
+    """macOS still lists the app's last window, closed but kept, and doesn't expose it: as with a
+    window on another Space, the element may be in it, so the step must not pass."""
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Close Me"), expect(title="Count", absent=True, timeout=1)
+    ]})
+    check(code == 1 and report["failure"]["reason"] == "window not fully read", "passed", report)
+
+
+def steps_follow_a_newly_opened_window(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Window"), expect(value="In the second window")
+    ]})
+    check(code == 0, "the run failed", report)
+
+
+def the_first_match_survives_a_slow_element(smoke):
+    """Looking for other matches reaches a label that takes 2s to read; the one already found
+    must not be lost to the time that takes."""
+    pid, log = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Add Slow"), press("Count", timeout=2)]})
+    check(code == 0, "the run failed", report)
+    check(presses(log) == 1, "Count was pressed %d times" % presses(log))
+
+
+def absent_warns_about_a_label_never_seen(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [expect(title="Nonsense", absent=True)]})
+    check(code == 0 and "never matched" in report["steps"][0]["detail"], "no warning", report)
+
+
+def absent_fails_when_the_app_quits(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Quit Soon"), expect(title="Quit Soon", absent=True, timeout=3)
+    ]})
+    check(code == 1 and "has quit" in report["failure"]["message"], "passed", report)
+
+
+def a_frozen_app_is_reported(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Freeze"), expect(title="Count", timeout=1)]})
+    check(code == 1 and report["failure"]["reason"] == "app not responding", "wrong failure", report)
+
+
+def absent_fails_on_a_background_tab(smoke):
+    pid, _ = smoke.launch()
+    listing = subprocess.run(
+        [smoke.peek, "apps", "--app", "SmokeApp", "--format", "json"], capture_output=True, text=True, check=True
+    )
+    window = [w["windowID"] for app in json.loads(listing.stdout) if app["pid"] == pid for w in app["windows"]][0]
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Open Tab")]})
+    check(code == 0, "couldn't open a tab", report)
+    code, report, _ = smoke.run({"window_id": window, "steps": [expect(role="Window", absent=True, timeout=1)]})
+    check(code == 1 and report["failure"]["reason"] == "window not fully read", "passed", report)
+
+
+def a_bad_step_runs_nothing(smoke):
+    pid, log = smoke.launch()
+    code, report, error = smoke.run({"pid": pid, "steps": [press("Count"), {"do": "press", "titel": "Count"}]})
+    check(code != 0 and report is None and "Nothing was run. Step 2" in error, "it ran: " + error, report)
+    check(presses(log) == 0, "a step ran")
+
+
+def two_targets_are_rejected(smoke):
+    pid, log = smoke.launch()
+    code, _, error = smoke.run({"app": "SmokeApp", "pid": pid, "steps": [press("Count")]})
+    check(code != 0 and "exactly one" in error, "accepted: " + error)
+    check(presses(log) == 0, "a step ran")
+
+
+def mcp_returns_captures_and_failures_inline(smoke):
+    pid, log = smoke.launch()
+    mcp = MCP(smoke.peek)
+    try:
+        passed = mcp.run({"pid": pid, "steps": [press("Count"), {"do": "capture"}]})
+        failed = mcp.run({"pid": pid, "steps": [press("Cuont", timeout=0.3)]})
+    finally:
+        mcp.close()
+    report = json.loads(passed["content"][1]["text"])
+    check(passed["content"][0]["text"] == "OK, 2 step(s)", "no summary first", passed)
+    check(report["ok"] and [c["type"] for c in passed["content"]] == ["text", "text", "text", "image"], "no image", passed)
+    report = json.loads(failed["content"][1]["text"])
+    check(failed["content"][0]["text"].startswith("FAILED at step 1: element not found."), "no summary first", failed)
+    check(not failed.get("isError") and not report["ok"], "wrong failure", failed)
+    check(failed["content"][-1]["type"] == "image", "no screenshot", failed)
+    check(presses(log) == 1, "pressed %d times" % presses(log))
+
+
+def mcp_runs_take_turns(smoke):
+    pid, _ = smoke.launch()
+    mcp = MCP(smoke.peek)
+    steps = [expect(title="Count", absent=True, timeout=1)]
+    try:
+        start = time.time()
+        for _ in range(2):
+            mcp.send("tools/call", {"name": "peek_run", "arguments": {"pid": pid, "steps": steps}})
+        finished = []
+        for _ in range(2):
+            mcp.receive()
+            finished.append(time.time() - start)
+    finally:
+        mcp.close()
+    check(finished[1] - finished[0] >= 0.8, "they overlapped: %.1fs and %.1fs" % tuple(finished))
+
+
+SCENARIOS = [
+    every_step_passes,
+    a_wrong_label_stops_the_run,
+    a_late_element_is_waited_for,
+    several_matches_are_named,
+    absent_waits_until_gone,
+    absent_is_not_fooled_by_a_window_on_top,
+    absent_passes_once_a_window_closes,
+    absent_cannot_read_a_closed_but_kept_window,
+    steps_follow_a_newly_opened_window,
+    the_first_match_survives_a_slow_element,
+    absent_warns_about_a_label_never_seen,
+    absent_fails_when_the_app_quits,
+    a_frozen_app_is_reported,
+    absent_fails_on_a_background_tab,
+    a_bad_step_runs_nothing,
+    two_targets_are_rejected,
+    mcp_returns_captures_and_failures_inline,
+    mcp_runs_take_turns,
+]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--peek", help="peek binary to test (default: build and use .build/debug/peek)")
+    parser.add_argument("scenarios", nargs="*", help="scenario names (default: all)")
+    args = parser.parse_args()
+    chosen = [s for s in SCENARIOS if not args.scenarios or s.__name__ in args.scenarios]
+    unknown = set(args.scenarios) - {s.__name__ for s in SCENARIOS}
+    if unknown:
+        parser.error("unknown scenario(s): " + ", ".join(sorted(unknown)))
+
+    smoke = Smoke(args.peek)
+    failures = 0
+    try:
+        smoke.build()
+        for scenario in chosen:
+            start = time.time()
+            try:
+                scenario(smoke)
+                print("PASS  %-48s %5.1fs" % (scenario.__name__, time.time() - start))
+            except Exception as error:
+                failures += 1
+                print("FAIL  %-48s %5.1fs\n      %s" % (scenario.__name__, time.time() - start,
+                                                       str(error).replace("\n", "\n      ")))
+                if not isinstance(error, AssertionError):
+                    traceback.print_exc()
+            finally:
+                for pid in smoke.pids:
+                    try:
+                        os.kill(pid, 9)
+                    except ProcessLookupError:
+                        pass
+    finally:
+        smoke.clean_up()
+    print("%d of %d scenarios passed" % (len(chosen) - failures, len(chosen)))
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()
