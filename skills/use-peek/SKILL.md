@@ -25,6 +25,7 @@ peek action --app Calculator --do Press --role Button --title 5 --verify diff
 - **Discover** with `peek launch --wait-for-window` (returns windowID) or `peek apps --app X`. Skip `peek apps` after launch — it's already in the result.
 - **Inspect** structure with `peek tree` (unfamiliar UI) or `peek find` (known labels, much cheaper — `--limit 1` for existence checks).
 - **Act+verify** in one call: `peek action --verify diff` returns just the delta — usually 10x smaller than `--verify tree`.
+- **Known sequence**: once you know the labels, `peek run` does all the steps in one call, see below.
 - **Shortcuts** (⌘S, Esc, arrows, F-keys): use `peek key`, not menu navigation.
 - **Menu items**: `peek menu --click "Save"` for menu BAR; `peek action --do Press` only works for items in an already-open menu.
 
@@ -128,6 +129,31 @@ peek key --key escape --app Calculator
 `--x --y --delta-y N` (positive scrolls **DOWN**, negative UP). `--delta-x` for horizontal. Default is an instant jump; `--steps N` (and/or `--duration-ms`) gives smooth animated motion (total delta unchanged). Over Xcode Device Hub / Simulator windows it swipes like a finger automatically (they ignore wheel scrolls); `--drag` / `--no-drag` force either mode. Output shows the mode used. A swipe's delta is finger travel in **Mac screen points**: the device is drawn scaled down (Device Hub ~0.46x), so the app's content moves about delta / scale, minus a few points of touch slop. Swipes ease to a stop with no momentum; `--duration-ms` sets their speed (default 0.3–1s).
 
 Negative values work as-is (no `=` needed): `peek scroll --x 700 --y 400 --delta-y -600 --steps 30`. Same for negative screen coordinates on displays left of / above the main one.
+
+### `peek run` — several steps in one call
+
+JSON steps from a file or stdin. Stops at the first failure (exit 1) with the reason, similar labels on screen and a screenshot path; later steps are not run.
+
+```bash
+peek run --format toon <<'EOF'
+{ "app": "TextEdit", "steps": [
+  { "do": "press",   "title": "New Document" },
+  { "do": "click",   "role": "TextArea" },
+  { "do": "type",    "text": "Hello" },
+  { "do": "expect",  "role": "TextArea", "value": "Hello" },
+  { "do": "expect",  "title": "Open", "absent": true },
+  { "do": "capture", "output": "/tmp/result.png" } ] }
+EOF
+```
+
+- Target: exactly one of `app`, `pid` or `window_id`. Element filters: `role`, `title`, `value`, `desc`, as in `peek find`.
+- Steps that name an element wait for it (`timeout`, default 2s), so a `press` needs no `expect` before it.
+- `press`, `expect` (`absent: true` waits until none of the app's windows has it; background tabs and windows on another Space can't be read, and an app's last window closed but kept in memory fails the step as "window not fully read"), `click` and `scroll` (an element plus `dx`/`dy`, or `x`/`y`; scroll needs `delta_y` or `delta_x`), `type` (`text`), `key` (`key`, `modifiers`), `capture` (`output`).
+- Scroll the `ScrollArea`, not its content: the centre of long content is usually off screen.
+- `type` and `key` stop the run if the app can't be brought to the front, rather than type into another app.
+- Each step shows the label that matched, and "first of N matches" when there were several: titles match as substrings ("Round 2" also matches "Round 20"), and two rows can share a label, so check it's the one you meant.
+- "never matched earlier in this run" on an `absent` step means the label may be misspelled.
+- No launch, menu or drag steps: run those separately.
 
 ### `peek activate` — bring an app to the foreground
 

@@ -110,6 +110,9 @@ peek capture 5106 --output panel.png              # works even after the panel d
 # Fire any shortcut at a specific app — ⌘-combos, F-keys, Escape, arrows
 peek key --key s --modifiers cmd --app TextEdit
 
+# Run a known sequence in one call: stops at the first step that fails, with a screenshot
+peek run steps.json
+
 # Drag for reorder / drag-and-drop (positions from peek find)
 peek drag --app Safari --from-x 420 --from-y 60 --to-x 220 --to-y 60
 ```
@@ -147,12 +150,40 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 | `type` | Type literal text via key events | `--text`; `--delay-ms` per-character delay (default 5) |
 | `key` | Send a single key chord | `--key` (character or named: escape, tab, return, delete, arrows, home, end, pageup, pagedown, f1-f12, space); `--modifiers cmd,shift,option,control,fn` |
 | `activate` | Bring an app to the foreground | `--app`, `--pid` |
+| `run` | Run several steps in order, stopping at the first that fails | JSON from a file or stdin, see [Run several steps](#run-several-steps) |
 
 Window-less system UI (Dock, Control Center, status-menu helpers) is addressable too — pass `--app` or `--pid` and `find`/`tree`/`action`/`move` scope to the app's AX root. A Dock item's badge is reported as its `value` (`peek find --app Dock --value 3`). These processes don't appear in plain `peek apps` (`--include-panels` lists the ones owning panels or status items). An app's own status items (NSStatusItem / SwiftUI MenuBarExtra) live on a separate AX bar — reach them with `peek menu --extras` rather than `tree`/`find`. On macOS 27 the system extras (Wi-Fi, Sound, Clock, Control Center) belong to MenuBarAgent: `peek menu --extras --app MenuBarAgent`.
 
 Spotlight on macOS 27 is a panel of `Siri AI.app` (`com.apple.campo`), not a Spotlight process: open it, then read it right away with `peek find --app Siri` or `peek tree --app Siri` (it closes when it loses focus). For other overlays no listing names, `peek move` over them reports the owning process in `owner`.
 
 `click`, `drag`, and `scroll` with a target (`--app`/`--pid`/`<window-id>`) verify the point actually lands on that app/window — raising an occluded target window, or erroring if the coordinates are stale or over another window (so a background app doesn't silently receive the event). Re-read frames with `peek find` on that error, or pass a `<window-id>` for multi-window apps.
+
+### Run several steps
+
+```json
+{ "app": "TextEdit",
+  "steps": [
+    { "do": "press",   "title": "New Document" },
+    { "do": "expect",  "title": "Untitled", "timeout": 5 },
+    { "do": "click",   "role": "TextArea" },
+    { "do": "type",    "text": "Hello" },
+    { "do": "expect",  "title": "Open", "absent": true },
+    { "do": "capture", "output": "result.png" } ] }
+```
+
+The target is exactly one of `app`, `pid` or `window_id`. Elements are matched by `role`, `title`, `value` and `desc`, as in `find`, and every step that names one waits for it (`timeout` in seconds, default 2).
+
+| Step | Does | Fields |
+|---|---|---|
+| `expect` | Waits for an element, or with `absent: true` until none of the app's windows has it (background tabs and windows on another Space can't be read; a window macOS lists but can't read fails the step, including an app's last window closed but kept in memory) | element |
+| `press` | Presses the first match | element |
+| `click` | Clicks the element's centre, or a screen point | element with optional `dx`, `dy`; or `x`, `y`; `button`, `count`, `modifiers` |
+| `scroll` | Scrolls there. Use the `ScrollArea`: the centre of long content is usually off screen | element or point as for `click`; `delta_y` and/or `delta_x` |
+| `type` | Types into the focused field | `text` |
+| `key` | Sends one key chord | `key`, `modifiers` |
+| `capture` | Screenshots the window | `output` (default `/tmp/peek/`; inline over MCP) |
+
+A failed step stops the run and exits 1, saying what it looked for, why it failed and which labels on screen are similar, with a screenshot. A mistake in any step is reported before the first one runs. `type` and `key` fail rather than type into another app if yours can't be brought to the front. Nothing acts on the app after two minutes.
 
 ### Monitoring & System
 
@@ -165,6 +196,8 @@ Spotlight on macOS 27 is a panel of `Siri AI.app` (`com.apple.campo`), not a Spo
 ## MCP server
 
 Peek runs as a stdio MCP server. Every CLI command is exposed as a `peek_*` tool (`peek_click`, `peek_find`, …) mirroring the CLI 1:1. Plus `peek_wait` (MCP-only) — polls for an element to appear, useful when waiting on UI you don't trigger directly (a dialog opens, a spinner vanishes).
+
+`peek_run` starts its result with a one-line summary (`OK, 2 step(s)` or `FAILED at step 2: element not found. …`), returns captures inline, and a failed run as a normal result with `"ok": false` and a screenshot, not as an MCP error: check `ok`.
 
 ```bash
 peek mcp --setup   # prints config for Claude Code, Cursor, Codex CLI, etc.

@@ -17,6 +17,8 @@ peek/
 │   ├── MCP/
 │   │   └── PeekTools.swift          # MCP tool definitions, mirrors CLI 1:1
 │   └── Utilities/                   # AX helpers, key mapping, output formatting
+└── Tests/
+    └── PeekTests/                   # Unit tests (Swift Testing), run by `swift test`
 ```
 
 ## Build & Run
@@ -96,6 +98,7 @@ Coordinate commands (`click`/`drag`/`scroll`) with a target verify the point lan
 - **activate** — Bring app to foreground.
 - **launch** — Launch an app by `--bundle-id`, `--name`, or `--path`. `--wait-for-window` blocks until an AX-visible window appears (10s budget) and includes `windowID`/`windowTitle` in the result — skip a follow-up `apps` call. `--documents` opens files in the app via `application:openURLs:` — one call instead of launch → File → Open dialog. Accepts paths (absolute or `~/`) and URLs (`file://`, `http://`, custom schemes).
 - **quit** — Terminate a running app by `--pid`, `--bundle-id`, or `--name`. `--force` uses forceTerminate.
+- **run** — Run several steps from JSON (a file or stdin; MCP: `peek_run`), stopping at the first that fails: exit 1, the reason, similar labels on screen, a screenshot, and the later steps reported as not run. Target: exactly one of `app`, `pid` or `window_id`. Steps: `expect` (or `absent: true`), `press`, `click`, `scroll`, `type`, `key`, `capture`. Steps naming an element (`role`/`title`/`value`/`desc`) wait for it (`timeout`, default 2s); `click`/`scroll` go to its centre plus `dx`/`dy`, or to `x`/`y`. A typo in any step fails before the first one runs (`RunPlan` decodes strictly). `absent` looks in all the app's windows macOS exposes (not background tabs, nor windows on another Space while the app has one here), and never passes because the app quit, froze or only partly answered. A window macOS lists but doesn't expose fails the step rather than pass: with `window_id`, that window as a background tab or on another Space; without, an app whose every window is on another Space or closed but kept in memory (so checking that an app's last window closed fails for apps that keep it). It never activates the app. `type`/`key` fail if the app can't be brought to the front, unlike the standalone commands, which type into whatever is in front. No step starts or acts on the app after 120s or cancellation; a step already typing finishes, and a failure then adds a screenshot. `peek_run` calls take turns (`Turns`), since they share the keyboard. `StepRunner` holds the rules and reaches the app only through `RunActions`, so they're tested without one. A failed `peek_run` isn't an MCP error (those can't carry an image): its first block is a one-line summary, then the report; read `ok`.
 
 ### Monitoring
 - **capture** — Screenshot to PNG. `--output` path, `--x`/`--y`/`--width`/`--height` to crop (window-relative points). Menu-bar panels (MenuBarExtra): get the id from `apps --include-panels` and capture by explicit window id — a panel's backing store persists after it dismisses, so the capture works even once it's closed (no racing the dismiss; content reflects the last open state).
@@ -122,7 +125,7 @@ Never call ScreenCaptureKit or `CGWindowListCreateImage` from peek's own process
 
 ## Time limits
 
-An accessibility read can't be interrupted: racing it against a timer still waits for it. Limit work made of many reads from the inside — walk a tree through an `AXReader`, which checks an `AXDeadline` between reads, throws `appNotResponding` when the app being read doesn't answer, and passes over single elements and other processes that don't (a tree can contain both). How long an app may stay silent is decided only in `AXBridge.answer`. Use `withTimeout` in `PeekTools.swift` only for work that stops when cancelled.
+An accessibility read can't be interrupted: racing it against a timer still waits for it. Limit work made of many reads from the inside — walk a tree through an `AXReader`, which checks an `AXDeadline` between reads, throws `appNotResponding` when the app being read doesn't answer, and passes over single elements and other processes that don't (a tree can contain both; `skippedAny` says whether it did, so "not found" isn't taken for "not there"). How long an app may stay silent is decided only in `AXBridge.answer`. Use `withTimeout` in `PeekTools.swift` only for work that stops when cancelled.
 
 ## Verify
 
