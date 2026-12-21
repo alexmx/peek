@@ -8,6 +8,9 @@ enum PeekError: LocalizedError {
     case windowNotAccessible(CGWindowID)
     case appNotResponding(pid_t, String)
     case elementNotResponding
+    case appQuit(pid_t)
+    case invalidRun(String)
+    case invalidStep(Int, String)
     case failedToWrite(String)
     case elementNotFound
     case noTextContent
@@ -44,6 +47,12 @@ enum PeekError: LocalizedError {
             "'\(name)' (pid \(pid)) isn't responding to accessibility requests. It may be frozen or busy — wait a moment and retry. If it works normally otherwise, it may not support accessibility: use peek_capture and coordinate clicks instead."
         case .elementNotResponding:
             "The app is running, but the element being read didn't answer. Wait a moment and retry."
+        case .appQuit(let pid):
+            "The app (pid \(pid)) has quit."
+        case .invalidRun(let reason):
+            "Nothing was run. \(reason)"
+        case .invalidStep(let number, let reason):
+            "Nothing was run. Step \(number): \(reason)"
         case .failedToWrite(let path):
             "Failed to write to \(path)"
         case .elementNotFound:

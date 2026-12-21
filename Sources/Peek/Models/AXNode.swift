@@ -82,6 +82,11 @@ struct AXNode: Encodable, Equatable {
         return line
     }
 
+    /// What the element is called: its title, else its description, else its value.
+    var label: String? {
+        [title, description, value].compactMap(\.self).first { !$0.isEmpty }
+    }
+
     /// Copy of this node without children (for flat result lists).
     var withoutChildren: AXNode {
         AXNode(

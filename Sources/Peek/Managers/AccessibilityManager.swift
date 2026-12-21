@@ -130,7 +130,7 @@ enum AccessibilityManager {
         limit: Int = maxDepth,
         deadline: AXDeadline = AXDeadline()
     ) throws -> AXNode {
-        var walk = Walk(root: element, deadline: deadline)
+        var walk = Walk(root: element, reader: AXReader(root: element, deadline: deadline))
         return try buildTree(from: element, correction: nil, depth: depth, limit: limit, walk: &walk)
     }
 
@@ -194,6 +194,82 @@ enum AccessibilityManager {
         return try findAll(in: window, filter: filter, limit: limit, deadline: deadline).map(\.node)
     }
 
+    /// The first element matching `filter` in any of the app's windows, or only in `windowID`
+    /// when given; nil when there is none, to check that something has gone. Looking at the
+    /// front window alone would miss it whenever a new one opens over the element.
+    ///
+    /// A closed window has nothing in it, but an app that quit throws `appQuit`, and a search
+    /// that passed over something, or a window macOS lists but doesn't expose, throws
+    /// `elementNotResponding`: the element may still be there. That is a `windowID` that is a
+    /// background tab or on another Space, or, without one, an app whose every window is on
+    /// another Space or closed but kept in memory. The menu bar is left out, and so are
+    /// background tabs and other Spaces' windows while the app has one here.
+    static func findInAnyWindow(
+        _ filter: ElementFilter,
+        pid: pid_t,
+        windowID: CGWindowID?,
+        deadline: AXDeadline
+    ) throws -> AXNode? {
+        guard NSRunningApplication(processIdentifier: pid)?.isTerminated == false else {
+            throw PeekError.appQuit(pid)
+        }
+        try PermissionManager.requireAccessibility()
+        let roots: [AXUIElement]
+        if let windowID {
+            if let window = try AXBridge.window(pid: pid, windowID: windowID) {
+                roots = [window]
+            } else if WindowManager.windowInfo(byID: windowID) != nil {
+                throw PeekError.elementNotResponding
+            } else {
+                roots = []
+            }
+        } else {
+            roots = try searchableRoots(pid: pid)
+        }
+        let reader = AXReader(target: pid, deadline: deadline)
+        return try firstMatch(in: roots, skippedAny: { reader.skippedAny }) {
+            try findAll(in: $0, filter: filter, limit: 1, reader: reader).first?.node
+        }
+    }
+
+    /// The first node `search` finds, trying every root in turn. When it finds none but
+    /// `skippedAny` says part of the app went unread, throws `elementNotResponding`.
+    static func firstMatch<Root>(
+        in roots: [Root],
+        skippedAny: () -> Bool,
+        search: (Root) throws -> AXNode?
+    ) throws -> AXNode? {
+        for root in roots {
+            if let node = try search(root) { return node }
+        }
+        if skippedAny() { throw PeekError.elementNotResponding }
+        return nil
+    }
+
+    private static func searchableRoots(pid: pid_t) throws -> [AXUIElement] {
+        try searchableRoots(
+            windows: AXBridge.windows(pid: pid),
+            listsWindow: WindowManager.hasWindow(pid: pid),
+            appChildren: { try AXBridge.children(of: AXBridge.application(pid: pid)) ?? [] },
+            role: AXBridge.role(of:)
+        )
+    }
+
+    /// Where to look for an element that should be gone: the app's `windows`; for window-less
+    /// UI (the Dock), `appChildren` without the menu bar. When the app exposes no window but
+    /// `listsWindow` says macOS lists one (on another Space, or closed but kept in memory),
+    /// throws `elementNotResponding`: it can't be read, so the element may be in it.
+    static func searchableRoots<Root>(
+        windows: [Root],
+        listsWindow: Bool,
+        appChildren: () throws -> [Root],
+        role: (Root) -> String?
+    ) throws -> [Root] {
+        if !windows.isEmpty { return windows }
+        if listsWindow { throw PeekError.elementNotResponding }
+        return try appChildren().filter { role($0) != "MenuBar" }
+    }
+
     /// Least time `waitFor` gives a walk, so the last one, started as the timeout is reached,
     /// can still get through a large window.
     private static let minimumWaitRead: TimeInterval = 2
@@ -209,7 +285,7 @@ enum AccessibilityManager {
         timeout: TimeInterval,
         interval: TimeInterval,
         onPoll: (TimeInterval) async -> Void = { _ in },
-        read: (AXDeadline) throws -> T?
+        read: (AXDeadline) async throws -> T?
     ) async throws -> T {
         let deadline = AXDeadline(limit: timeout)
         var lastError: PeekError?
@@ -217,7 +293,7 @@ enum AccessibilityManager {
             do {
                 lastError = nil
                 let limit = min(AXDeadline.walkLimit, max(minimumWaitRead, deadline.remaining))
-                if let value = try read(AXDeadline(limit: limit)) { return value }
+                if let value = try await read(AXDeadline(limit: limit)) { return value }
             } catch let error as PeekError {
                 switch error {
                 case .appNotResponding, .elementNotResponding, .timeout: lastError = error
@@ -383,24 +459,45 @@ enum AccessibilityManager {
     }
 
     /// DFS for elements matching `filter`, stopping after `limit` matches.
-    /// Throws `timeout` past `deadline`.
+    /// Throws `timeout` past `deadline`. With `afterFirst`, the search for more matches stops
+    /// that many seconds after the first, and running out of time returns what it found:
+    /// looking for others must not lose the one the caller is after.
     static func findAll(
         in element: AXUIElement,
         filter: ElementFilter,
         limit: Int? = nil,
-        deadline: AXDeadline = AXDeadline()
+        deadline: AXDeadline = AXDeadline(),
+        afterFirst: TimeInterval? = nil
+    ) throws -> [ElementMatch] {
+        try findAll(
+            in: element, filter: filter, limit: limit,
+            reader: AXReader(root: element, deadline: deadline), afterFirst: afterFirst
+        )
+    }
+
+    private static func findAll(
+        in element: AXUIElement,
+        filter: ElementFilter,
+        limit: Int?,
+        reader: AXReader,
+        afterFirst: TimeInterval? = nil
     ) throws -> [ElementMatch] {
         var results: [ElementMatch] = []
-        var walk = Walk(root: element, deadline: deadline)
-        try searchAll(
-            in: element,
-            correction: nil,
-            filter: filter,
-            limit: limit,
-            depth: 0,
-            walk: &walk,
-            results: &results
-        )
+        var walk = Walk(root: element, reader: reader)
+        walk.afterFirst = afterFirst
+        do {
+            try searchAll(
+                in: element,
+                correction: nil,
+                filter: filter,
+                limit: limit,
+                depth: 0,
+                walk: &walk,
+                results: &results
+            )
+        } catch PeekError.timeout where afterFirst != nil && !results.isEmpty {
+            return results
+        }
         return results
     }
 
@@ -422,6 +519,7 @@ enum AccessibilityManager {
             let node = try walk.reader.node(of: element, correcting: correction)
             results.append(ElementMatch(ref: element, node: node, frameCorrection: correction))
             if let limit, results.count >= limit { return }
+            if results.count == 1, let afterFirst = walk.afterFirst { walk.reader.shortenDeadline(to: afterFirst) }
         }
 
         let children = try walk.children(of: element, correction: correction)
@@ -445,12 +543,13 @@ enum AccessibilityManager {
         /// subrole read per element.
         private let detectsIOSContent: Bool
         let reader: AXReader
+        /// See `findAll`.
+        var afterFirst: TimeInterval?
 
-        init(root: AXUIElement, deadline: AXDeadline) {
+        init(root: AXUIElement, reader: AXReader) {
             self.visited = [root]
-            let pid = AXBridge.pid(of: root) ?? 0
-            self.reader = AXReader(target: pid, deadline: deadline)
-            self.detectsIOSContent = TouchHost.owns(pid: pid)
+            self.reader = reader
+            self.detectsIOSContent = TouchHost.owns(pid: reader.target)
         }
 
         /// Mark `element` reached on the way down; false if the walk reached it before.

@@ -176,6 +176,12 @@ enum AXBridge {
         _ = AXUIElementCopyAttributeValue(application(pid: pid), kAXWindowsAttribute as CFString, &ref)
     }
 
+    /// An app's top-level windows, minimized ones included but not those on another Space.
+    /// Throws like `answer`.
+    static func windows(pid: pid_t) throws -> [AXUIElement] {
+        try attribute(kAXWindowsAttribute, of: application(pid: pid)) as? [AXUIElement] ?? []
+    }
+
     /// Get the AXUIElement for a specific window by CGWindowID: a top-level window, or a
     /// sheet attached to one. Nil when nothing matches — AX doesn't expose background tabs
     /// or windows on another Space, and another window must never stand in for the one asked
@@ -183,8 +189,8 @@ enum AXBridge {
     /// unsupported) and has exactly one window, that window is returned. Throws
     /// like `answer`.
     static func window(pid: pid_t, windowID: CGWindowID) throws -> AXUIElement? {
-        guard let windows = try attribute(kAXWindowsAttribute, of: application(pid: pid)) as? [AXUIElement],
-              !windows.isEmpty else { return nil }
+        let windows = try windows(pid: pid)
+        guard !windows.isEmpty else { return nil }
 
         let ids = windows.map(cgWindowID(of:))
         if let index = ids.firstIndex(of: windowID) {

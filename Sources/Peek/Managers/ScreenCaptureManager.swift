@@ -11,6 +11,13 @@ enum ScreenCaptureManager {
         let height: Int
     }
 
+    /// Where a capture goes when the caller names no file. Creates the folder.
+    static func defaultPath(named name: String) throws -> String {
+        let folder = "/tmp/peek"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        return "\(folder)/\(name).png"
+    }
+
     /// Capture a window to a PNG file and return the result.
     static func capture(windowID: CGWindowID, outputPath: String, crop: CGRect? = nil) async throws -> CaptureResult {
         let image = try await captureImage(windowID: windowID, crop: crop)

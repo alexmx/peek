@@ -49,6 +49,12 @@ enum WindowManager {
         Set(windowRecords([.optionAll, .excludeDesktopElements]).map(\.pid))
     }
 
+    /// Whether macOS lists a normal window for the app, on any Space. One the app closed but
+    /// kept in memory still counts.
+    static func hasWindow(pid: pid_t) -> Bool {
+        cgWindowList().contains { $0.pid == pid }
+    }
+
     /// Direct single-window lookup — sees windows the filtered listing drops (menu-bar
     /// panels, status items, small utility windows). Backs the explicit-window-ID fallback
     /// in `WindowTarget.resolve`. Scans the full `.optionAll` list rather than using

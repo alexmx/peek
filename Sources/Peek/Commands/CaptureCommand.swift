@@ -37,14 +37,7 @@ struct CaptureCommand: AsyncParsableCommand {
 
     func run() async throws {
         let resolved = try await target.resolve()
-        let path: String
-        if let output {
-            path = output
-        } else {
-            let dir = "/tmp/peek"
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            path = "\(dir)/window_\(resolved.windowID).png"
-        }
+        let path = try output ?? ScreenCaptureManager.defaultPath(named: "window_\(resolved.windowID)")
         let crop: CGRect? = if let x, let y, let width, let height {
             CGRect(x: x, y: y, width: width, height: height)
         } else {

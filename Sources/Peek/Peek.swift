@@ -23,6 +23,7 @@ struct Peek: AsyncParsableCommand {
             ActivateCommand.self,
             LaunchCommand.self,
             QuitCommand.self,
+            RunCommand.self,
             // Monitoring
             CaptureCommand.self,
             // System
