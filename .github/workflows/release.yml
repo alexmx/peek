@@ -60,14 +60,18 @@ jobs:
         run: |
           echo "🔨 Building universal binary..."
           swift build -c release --arch arm64 --arch x86_64
-          strip .build/apple/Products/Release/peek
-          ls -lh .build/apple/Products/Release/peek
+          # Where the universal binary lands depends on the toolchain; ask instead of assuming.
+          BIN_DIR=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+          echo "BIN_DIR=$BIN_DIR" >> "$GITHUB_ENV"
+          strip "$BIN_DIR/peek"
+          ls -lh "$BIN_DIR/peek"
+          lipo -archs "$BIN_DIR/peek"
 
       - name: Verify version in binary
         if: steps.check_tag.outputs.exists == 'false'
         run: |
           EXPECTED_VERSION="${{ steps.version.outputs.VERSION }}"
-          ACTUAL_VERSION=$(.build/apple/Products/Release/peek --version)
+          ACTUAL_VERSION=$(${{ env.BIN_DIR }}/peek --version)
           echo "Expected: $EXPECTED_VERSION"
           echo "Actual: $ACTUAL_VERSION"
           if [ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]; then
@@ -87,7 +91,7 @@ jobs:
       - name: Package binary
         if: steps.check_tag.outputs.exists == 'false'
         run: |
-          cd .build/apple/Products/Release
+          cd ${{ env.BIN_DIR }}
           zip peek-${{ steps.version.outputs.VERSION }}-macos.zip peek
           shasum -a 256 peek-${{ steps.version.outputs.VERSION }}-macos.zip > peek-${{ steps.version.outputs.VERSION }}-macos.zip.sha256
           echo "📦 Package created:"
@@ -103,8 +107,8 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            .build/apple/Products/Release/peek-${{ steps.version.outputs.VERSION }}-macos.zip
-            .build/apple/Products/Release/peek-${{ steps.version.outputs.VERSION }}-macos.zip.sha256
+            ${{ env.BIN_DIR }}/peek-${{ steps.version.outputs.VERSION }}-macos.zip
+            ${{ env.BIN_DIR }}/peek-${{ steps.version.outputs.VERSION }}-macos.zip.sha256
 
       - name: Update Homebrew formula
         if: steps.check_tag.outputs.exists == 'false'
@@ -113,7 +117,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           # Calculate SHA256 of the binary zip we just built
-          SHA256=$(shasum -a 256 .build/apple/Products/Release/peek-${VERSION}-macos.zip | awk '{print $1}')
+          SHA256=$(shasum -a 256 ${{ env.BIN_DIR }}/peek-${VERSION}-macos.zip | awk '{print $1}')
           echo "📦 Binary zip SHA256: $SHA256"
 
           # Clone homebrew-tools
