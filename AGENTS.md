@@ -8,7 +8,7 @@ Peek is a macOS CLI tool and MCP server for inspecting and automating native app
 
 ```
 peek/
-├── Package.swift                    # SPM manifest (macOS 15+, Swift 6.2)
+├── Package.swift                    # SPM manifest (macOS 15+, Swift 6.4)
 ├── Sources/Peek/
 │   ├── Peek.swift                   # @main entry point, registers all subcommands
 │   ├── Commands/                    # One file per CLI command
@@ -29,7 +29,7 @@ swift build
 swift run peek <command> [options]
 ```
 
-**Requirements:** macOS 15+, Swift 6.2, Xcode toolchain.
+**Requirements:** macOS 15+ to run; Swift 6.4 (Xcode 27) to build, as CI does.
 
 **Dependencies:**
 - `swift-argument-parser` — CLI argument parsing
@@ -110,7 +110,7 @@ Coordinate commands (`click`/`drag`/`scroll`) with a target verify the point lan
 
 ## Swift Style
 
-- Swift 6.2 with modern concurrency
+- Swift 6.4 with modern concurrency
 
 ## Adding a New Command
 
