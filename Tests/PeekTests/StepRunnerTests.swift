@@ -68,7 +68,7 @@ struct StepRunnerTests {
                     return output ?? "/tmp/\(label).png"
                 },
                 settle: { self.log.append("settle") },
-                labels: { self.nodes.compactMap(\.label) }
+                elements: { self.nodes }
             )
         }
     }
@@ -120,9 +120,10 @@ struct StepRunnerTests {
         #expect(failure.step == 2)
         #expect(failure.reason == .elementNotFound)
         #expect(failure.lookedFor == #"title "Saved""#)
-        #expect(failure.similar == ["Save"])
+        #expect(failure.similar == [LabelSimilarity.Suggestion(role: "Button", field: .title, text: "Save")])
         #expect(failure.screenshot == "/tmp/step2_failed.png")
         #expect(report.formatted.hasPrefix("FAILED at step 2: element not found."))
+        #expect(report.formatted.contains(#"similar on screen: Button title "Save""#))
     }
 
     @Test

@@ -204,10 +204,18 @@ def a_wrong_label_stops_the_run(smoke):
     code, report, _ = smoke.run({"pid": pid, "steps": [press("Cuont", timeout=0.3), press("Count")]})
     failure = report["failure"]
     check(code == 1 and failure["reason"] == "element not found", "wrong failure", report)
-    check("Count" in failure.get("similar", []), "Count not suggested", report)
+    check({"role": "Button", "title": "Count"} in failure.get("similar", []), "Count not suggested", report)
     check(os.path.isfile(failure["screenshot"]), "no screenshot", report)
     check([s["status"] for s in report["steps"]] == ["failed", "not run"], "wrong statuses", report)
     check(presses(log) == 0, "a step after the failure ran")
+
+
+def a_label_in_another_field_is_named(smoke):
+    pid, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [expect(title="Idle", timeout=0.3)]})
+    similar = report["failure"].get("similar", [])
+    check(code == 1, "the run passed", report)
+    check({"role": "StaticText", "value": "Idle"} in similar, "the value field isn't named", report)
 
 
 def a_late_element_is_waited_for(smoke):
@@ -384,6 +392,7 @@ def an_unbundled_app_is_brought_forward(smoke):
 SCENARIOS = [
     every_step_passes,
     a_wrong_label_stops_the_run,
+    a_label_in_another_field_is_named,
     a_late_element_is_waited_for,
     several_matches_are_named,
     absent_waits_until_gone,

@@ -856,7 +856,7 @@ enum PeekTools {
 
     static let run = MCPTool(
         name: "peek_run",
-        description: "Run several UI steps in one call, stopping at the first that fails. Use it instead of separate calls once you know the labels: press, check the result, capture. Steps naming an element wait for it, so no expect is needed before a press. Returns a one-line summary (OK, or FAILED at step N and why), then an entry per step with the label it matched. A failed run is NOT a tool error: check `ok`, then `failure` for the step, the reason, similar labels on screen and a screenshot. Steps after the failure are not run. All steps are validated before the first one runs.",
+        description: "Run several UI steps in one call, stopping at the first that fails. Use it instead of separate calls once you know the labels: press, check the result, capture. Steps naming an element wait for it, so no expect is needed before a press. Returns a one-line summary (OK, or FAILED at step N and why), then an entry per step with the label it matched. A failed run is NOT a tool error: check `ok`, then `failure` for the step, the reason, similar elements on screen and a screenshot. Each similar element is its role and the field holding the text (`{\"role\": \"StaticText\", \"value\": \"Idle\"}`); a field other than the one searched means search by that one. Steps after the failure are not run. All steps are validated before the first one runs.",
         schema: runSchema
     ) { (args: RunArgs) in
         // One at a time: runs share the keyboard and the front app, so another run's typing

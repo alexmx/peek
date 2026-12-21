@@ -1,19 +1,67 @@
-/// Picks labels that look like the one a search missed, to help spot a typo or a renamed button.
+/// Picks elements whose text looks like the one a search missed, to help spot a typo, a renamed
+/// button, or text held in a field the search didn't look in.
 enum LabelSimilarity {
     private static let threshold = 0.4
 
-    /// Up to `limit` of `labels` that resemble the text `filter` looks for, best first.
-    static func closest(to filter: ElementFilter, in labels: [String], limit: Int = 5) -> [String] {
+    /// An element's role, and the field holding text like the one looked for, named as in a step.
+    struct Suggestion: Equatable, Encodable {
+        enum Field: String {
+            case title, desc, value
+        }
+
+        let role: String
+        let field: Field
+        let text: String
+
+        /// `StaticText value "Idle"`
+        var description: String {
+            "\(role) \(field.rawValue) \"\(text)\""
+        }
+
+        /// `{"role": "StaticText", "value": "Idle"}`, so it can be pasted into a step.
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: Key.self)
+            try container.encode(role, forKey: Key("role"))
+            try container.encode(text, forKey: Key(field.rawValue))
+        }
+
+        private struct Key: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init(_ name: String) { self.stringValue = name }
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue _: Int) { nil }
+        }
+    }
+
+    /// Up to `limit` of `nodes` with a field that resembles the text `filter` looks for, best
+    /// first, each with its best field.
+    static func closest(to filter: ElementFilter, in nodes: [AXNode], limit: Int = 5) -> [Suggestion] {
         let wanted = [filter.title, filter.value, filter.description].compactMap(\.self)
         var seen: Set<String> = []
-        return labels
-            .map { String($0.prefix(120)) }
-            .filter { seen.insert($0).inserted }
-            .map { label in (label, score: wanted.map { score($0, label) }.max() ?? 0) }
+        return nodes
+            .compactMap { best(of: $0, for: wanted) }
             .filter { $0.score >= threshold }
+            .filter { seen.insert("\($0.suggestion.field) \($0.suggestion.text)").inserted }
             .sorted { $0.score > $1.score }
             .prefix(limit)
-            .map(\.0)
+            .map(\.suggestion)
+    }
+
+    /// The node's field most like any of `wanted`; title first on a tie.
+    private static func best(of node: AXNode, for wanted: [String]) -> (suggestion: Suggestion, score: Double)? {
+        let fields: [(Suggestion.Field, String?)] = [
+            (.title, node.title), (.desc, node.description), (.value, node.value)
+        ]
+        var best: (suggestion: Suggestion, score: Double)?
+        for case let (field, text?) in fields where !text.isEmpty {
+            let text = String(text.prefix(120))
+            let score = wanted.map { self.score($0, text) }.max() ?? 0
+            if score > best?.score ?? -1 {
+                best = (Suggestion(role: node.role, field: field, text: text), score)
+            }
+        }
+        return best
     }
 
     /// How alike two texts are, ignoring case: 1 for equal, 0 for nothing in common. The better

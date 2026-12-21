@@ -27,8 +27,8 @@ struct RunActions {
     var capture: (_ output: String?, _ label: String) async throws -> String
     /// Let the app show the effect of a step, and forget what was known about its windows.
     var settle: () async -> Void
-    /// The labels on screen, for suggestions after a failed match.
-    var labels: () async throws -> [String]
+    /// The elements on screen, for suggestions after a failed match.
+    var elements: () async throws -> [AXNode]
 }
 
 /// Runs steps in order and stops at the first one that fails.
@@ -241,9 +241,9 @@ enum StepRunner {
         default: (.error, text(of: error))
         }
 
-        var similar: [String] = []
+        var similar: [LabelSimilarity.Suggestion] = []
         if reason == .elementNotFound, let query = step.query {
-            similar = await (try? actions.labels()).map { LabelSimilarity.closest(to: query.filter, in: $0) } ?? []
+            similar = await (try? actions.elements()).map { LabelSimilarity.closest(to: query.filter, in: $0) } ?? []
         }
 
         var screenshot: String?

@@ -32,8 +32,9 @@ struct RunReport: Encodable {
         let message: String
         /// What the step was looking for.
         let lookedFor: String?
-        /// Labels on screen that resemble it, best first.
-        let similar: [String]?
+        /// Elements on screen with text that resembles it, best first, each naming the field
+        /// that holds the text.
+        let similar: [LabelSimilarity.Suggestion]?
         /// Path of a screenshot taken after the failure, or why there is none.
         let screenshot: String?
         let screenshotError: String?
@@ -55,7 +56,7 @@ struct RunReport: Encodable {
         if let failure {
             if let lookedFor = failure.lookedFor { lines.append("  looked for: \(lookedFor)") }
             if let similar = failure.similar {
-                lines.append("  similar on screen: " + similar.map { "\"\($0)\"" }.joined(separator: ", "))
+                lines.append("  similar on screen: " + similar.map(\.description).joined(separator: ", "))
             }
             if let path = failure.screenshot { lines.append("  screenshot: \(path)") }
             if let error = failure.screenshotError { lines.append("  no screenshot: \(error)") }

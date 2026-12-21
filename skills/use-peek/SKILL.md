@@ -132,7 +132,7 @@ Negative values work as-is (no `=` needed): `peek scroll --x 700 --y 400 --delta
 
 ### `peek run` — several steps in one call
 
-JSON steps from a file or stdin. Stops at the first failure (exit 1) with the reason, similar labels on screen and a screenshot path; later steps are not run.
+JSON steps from a file or stdin. Stops at the first failure (exit 1) with the reason, similar elements on screen (role plus the field holding the text, e.g. `{"role": "StaticText", "value": "Idle"}`: if that field isn't the one you searched, search by it) and a screenshot path; later steps are not run.
 
 ```bash
 peek run --format toon <<'EOF'

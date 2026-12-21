@@ -78,9 +78,9 @@ extension RunActions {
                 try? await Delay.seconds(settleDelay)
                 WindowManager.invalidateCache()
             },
-            labels: {
+            elements: {
                 let window = try await AccessibilityManager.resolveWindow(pid: pid, windowID: frontWindow())
-                return try AccessibilityManager.buildTree(from: window).flattened.compactMap(\.label)
+                return try AccessibilityManager.buildTree(from: window).flattened
             }
         )
     }

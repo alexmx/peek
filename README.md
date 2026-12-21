@@ -183,7 +183,7 @@ The target is exactly one of `app`, `pid` or `window_id`. Elements are matched b
 | `key` | Sends one key chord | `key`, `modifiers` |
 | `capture` | Screenshots the window | `output` (default `/tmp/peek/`; inline over MCP) |
 
-A failed step stops the run and exits 1, saying what it looked for, why it failed and which labels on screen are similar, with a screenshot. A mistake in any step is reported before the first one runs. `type` and `key` fail rather than type into another app if yours can't be brought to the front. Nothing acts on the app after two minutes.
+A failed step stops the run and exits 1, saying what it looked for, why it failed and which elements on screen have similar text, naming the field that holds it (`StaticText value "Idle"`: search by `value`, not `title`), with a screenshot. A mistake in any step is reported before the first one runs. `type` and `key` fail rather than type into another app if yours can't be brought to the front. Nothing acts on the app after two minutes.
 
 ### Monitoring & System
 
