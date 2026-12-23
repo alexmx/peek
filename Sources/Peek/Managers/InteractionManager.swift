@@ -55,9 +55,9 @@ enum InteractionManager {
 
         // Skip activation only when the window is verifiably on top — a window missing from
         // the on-screen list (background tab, minimized, other Space) still needs the full path.
-        // Read once: the app's own sheets and helper windows over the target don't block it.
-        let appWindows = try? AXBridge.topLevelWindowIDs(pid: pid)
-        if isFrontmost(app), isWindowTopmost(windowID, appWindows: appWindows, requireOnScreen: true) {
+        // Read only when another of the app's windows is above the target, and only once.
+        lazy var appWindows = AXBridge.topLevelWindowIDs(pid: pid)
+        if isFrontmost(app), isWindowTopmost(windowID, appWindows: { appWindows }, requireOnScreen: true) {
             return ActivateResult(pid: pid, windowID: windowID, app: name)
         }
 
@@ -68,7 +68,7 @@ enum InteractionManager {
                 app.activate()
                 AXBridge.raise(window)
             },
-            until: { isFrontmost(app) && isWindowTopmost(windowID, appWindows: appWindows) }
+            until: { isFrontmost(app) && isWindowTopmost(windowID, appWindows: { appWindows }) }
         )
 
         return ActivateResult(pid: pid, windowID: windowID, app: name)
@@ -153,7 +153,7 @@ enum InteractionManager {
     /// `appWindows`: see `isTopmostInLayer`.
     private static func isWindowTopmost(
         _ windowID: CGWindowID,
-        appWindows: Set<CGWindowID>?,
+        appWindows: () -> Set<CGWindowID>?,
         requireOnScreen: Bool = false
     ) -> Bool {
         isTopmostInLayer(
@@ -170,14 +170,15 @@ enum InteractionManager {
     /// `isWindowTopmost` so the layer-scoping logic is deterministically testable without
     /// a live window server.
     ///
-    /// `appWindows` are the target app's top-level window IDs. When known, a window of the
-    /// app above the target blocks only if it's one of them: the target's sheets, and windows
-    /// with no accessibility element (macOS 27 draws an alert sheet in one), sit above it
-    /// while it is as far forward as it goes. Nil: every window above blocks.
+    /// `appWindows` gives the target app's top-level window IDs, asked only when another
+    /// window of the app is above the target. When known, that window blocks only if it's one
+    /// of them: the target's sheets, and windows with no accessibility element (macOS 27 draws
+    /// an alert sheet in one), sit above it while it is as far forward as it goes. Nil: every
+    /// window above blocks.
     static func isTopmostInLayer(
         windowID: CGWindowID,
         windows: [WindowRecord],
-        appWindows: Set<CGWindowID>? = nil,
+        appWindows: () -> Set<CGWindowID>? = { nil },
         requireOnScreen: Bool = false
     ) -> Bool {
         guard let target = windows.first(where: { $0.windowID == windowID }) else {
@@ -185,8 +186,8 @@ enum InteractionManager {
         }
         let frontmostInLayer = windows.first { window in
             guard window.layer == target.layer else { return false }
-            guard let appWindows, window.pid == target.pid else { return true }
-            return window.windowID == windowID || appWindows.contains(window.windowID)
+            guard window.windowID != windowID, window.pid == target.pid else { return true }
+            return appWindows()?.contains(window.windowID) ?? true
         }
         return frontmostInLayer?.windowID == windowID
     }

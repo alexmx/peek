@@ -98,7 +98,7 @@ struct WindowTarget: ParsableArguments {
                 in: windows,
                 runningApps: runningApps,
                 windowOwners: WindowManager.windowOwnerPIDs(),
-                reachable: { try AXBridge.window(pid: $0.pid, windowID: $0.windowID) != nil },
+                reachable: { AXBridge.reaches(pid: $0.pid, windowID: $0.windowID) },
                 windowID: windowID,
                 app: app,
                 pid: pid
@@ -131,7 +131,7 @@ struct WindowTarget: ParsableArguments {
         runningApps: [AppManager.RunningApp] = [],
         windowOwners: @autoclosure () -> Set<pid_t> = [],
         frontToBack: @autoclosure () -> [CGWindowID] = WindowManager.onScreenWindowIDsFrontToBack(),
-        reachable: (WindowInfo) throws -> Bool = { _ in true },
+        reachable: (WindowInfo) -> Bool? = { _ in true },
         windowID: UInt32? = nil,
         app: String? = nil,
         pid: pid_t? = nil
@@ -175,12 +175,13 @@ struct WindowTarget: ParsableArguments {
     ///
     /// A window `reachable` says accessibility can't reach is passed over for the next one:
     /// macOS 27 draws an alert sheet in an on-screen window with no accessibility element, in
-    /// front of the sheet it's attached to. When none is reachable, or the app doesn't answer,
-    /// it's the frontmost after all, so the command says why it can't be read.
+    /// front of the sheet it's attached to. When none is reachable, or `reachable` can't tell
+    /// (nil: the app doesn't answer), it's the frontmost after all, so the command says why it
+    /// can't be read.
     private static func frontmostMatch(
         _ matching: [WindowInfo],
         frontToBack: [CGWindowID],
-        reachable: (WindowInfo) throws -> Bool
+        reachable: (WindowInfo) -> Bool?
     ) -> WindowInfo? {
         guard !matching.isEmpty else { return nil }
         let byID = Dictionary(matching.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
@@ -188,10 +189,13 @@ struct WindowTarget: ParsableArguments {
         guard let front = ordered.first else {
             return matching.first(where: { $0.isOnScreen }) ?? matching.first
         }
-        do {
-            return try ordered.first(where: reachable) ?? front
-        } catch {
-            return front
+        for window in ordered {
+            switch reachable(window) {
+            case true: return window
+            case false: continue
+            case nil: return front
+            }
         }
+        return front
     }
 }

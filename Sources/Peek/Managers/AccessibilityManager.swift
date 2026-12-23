@@ -350,7 +350,7 @@ enum AccessibilityManager {
         substring: String? = nil
     ) throws -> TextContent {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        guard let match = try findAll(in: window, filter: filter, limit: 1).first else {
+        guard let match = try candidates(in: window, filter: filter).first else {
             throw PeekError.elementNotFound
         }
         guard let total = AXBridge.numberOfCharacters(of: match.ref) else {
@@ -476,23 +476,27 @@ enum AccessibilityManager {
     }
 
     /// Most matches `candidates` looks at.
-    static let candidateLimit = 20
+    private static let candidateLimit = 20
 
     /// Longest `candidates` goes on looking after the first match, in seconds.
-    static let candidateSearchTime: TimeInterval = 0.5
+    private static let candidateSearchTime: TimeInterval = 0.5
 
-    /// The elements an action on "the" match chooses from (`action`, a run's `press`): up to
-    /// `candidateLimit` matches, with an exact label first (`ElementFilter.exactFirst`). The
-    /// search goes on for at most `candidateSearchTime` after the first match.
+    /// The elements a command acting on "the" match chooses from (`action`, `text`, a run's
+    /// steps): up to `candidateLimit` matches in tree order, except that the first exact one
+    /// (`ElementFilter.isExact`) comes first. The search goes on for at most
+    /// `candidateSearchTime` after the first match.
     static func candidates(
         in element: AXUIElement,
         filter: ElementFilter,
         deadline: AXDeadline = AXDeadline()
     ) throws -> [ElementMatch] {
-        let matches = try findAll(
+        var matches = try findAll(
             in: element, filter: filter, limit: candidateLimit, deadline: deadline, afterFirst: candidateSearchTime
         )
-        return filter.exactFirst(matches, node: \.node)
+        if let exact = matches.firstIndex(where: { filter.isExact($0.node) }) {
+            matches.insert(matches.remove(at: exact), at: 0)
+        }
+        return matches
     }
 
     private static func findAll(

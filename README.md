@@ -171,12 +171,12 @@ Spotlight on macOS 27 is a panel of `Siri AI.app` (`com.apple.campo`), not a Spo
     { "do": "capture", "output": "result.png" } ] }
 ```
 
-The target is exactly one of `app`, `pid` or `window_id`. Elements are matched by `role`, `title`, `value` and `desc`, as in `find`, and every step that names one waits for it (`timeout` in seconds, default 2).
+The target is exactly one of `app`, `pid` or `window_id`. Elements are matched by `role`, `title`, `value` and `desc`, as in `find`; when several match, an exact label wins over an earlier partial one. Every step that names an element waits for it (`timeout` in seconds, default 2).
 
 | Step | Does | Fields |
 |---|---|---|
 | `expect` | Waits for an element, or with `absent: true` until none of the app's windows has it (background tabs and windows on another Space can't be read; a window macOS lists but can't read fails the step, including an app's last window closed but kept in memory) | element |
-| `press` | Presses the match, an exact label before the first partial one | element |
+| `press` | Presses the element | element |
 | `click` | Clicks the element's centre, or a screen point | element with optional `dx`, `dy`; or `x`, `y`; `button`, `count`, `modifiers` |
 | `scroll` | Scrolls there. Use the `ScrollArea`: the centre of long content is usually off screen | element or point as for `click`; `delta_y` and/or `delta_x` |
 | `type` | Types into the focused field | `text` |

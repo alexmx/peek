@@ -148,8 +148,8 @@ struct WindowTargetTests {
         #expect(byApp.windowID == 8010 && byPID.windowID == 8010)
     }
 
-    /// None reachable, or the app doesn't answer: the front window, as before, so the
-    /// command reports why it can't be read.
+    /// None reachable, or the app doesn't answer (nil) before one is: the front window, as
+    /// before, so the command reports why it can't be read.
     @Test
     func keepsTheFrontWindowWhenNoneCanBeChecked() throws {
         let none = try WindowTarget.findWindow(
@@ -157,11 +157,8 @@ struct WindowTargetTests {
         )
         #expect(none.windowID == 8014)
         let silent = try WindowTarget.findWindow(
-            in: alertOverSheet, frontToBack: [8014, 8010, 7940], reachable: { _ in throw PeekError.appNotResponding(
-                49,
-                "Ark"
-            ) },
-            pid: 49
+            in: alertOverSheet, frontToBack: [8014, 8010, 7940],
+            reachable: { $0.windowID == 8014 ? false : nil }, pid: 49
         )
         #expect(silent.windowID == 8014)
     }

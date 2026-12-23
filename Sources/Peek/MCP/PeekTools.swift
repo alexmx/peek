@@ -548,7 +548,7 @@ enum PeekTools {
 
     static let text = MCPTool(
         name: "peek_text",
-        description: "Read full text content from the first element matching role/title/value/description. Reads parameterized AXStringForRange, so it returns text that peek_find/peek_tree show as empty or truncated (SwiftUI/NavigableStaticText). Returns {length, offset, text, truncated, bounds?, selection?}; page large text by advancing offset. Set bounds=true with a small offset/length to also get the screen rect of that range for peek_click/peek_drag. Set selection=true to also get the live caret/selection range. Pass substring=\"word\" to locate text by content (with bounds for a clickable rect) instead of by offset."
+        description: "Read full text content from the element matching role/title/value/description (an exact label before the first partial match). Reads parameterized AXStringForRange, so it returns text that peek_find/peek_tree show as empty or truncated (SwiftUI/NavigableStaticText). Returns {length, offset, text, truncated, bounds?, selection?}; page large text by advancing offset. Set bounds=true with a small offset/length to also get the screen rect of that range for peek_click/peek_drag. Set selection=true to also get the live caret/selection range. Pass substring=\"word\" to locate text by content (with bounds for a clickable rect) instead of by offset."
     ) { (args: TextArgs) in
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
         let result = try AccessibilityManager.readText(
@@ -822,11 +822,11 @@ enum PeekTools {
             "steps": .array("Steps, run in order", items: .object(
                 properties: [
                     "do": .string(
-                        "expect: wait for an element. press: AX Press (an exact label before the first partial match). click/scroll: at an element's centre or x/y (scroll a ScrollArea: its content's centre is usually off screen). type: text into the focused field. key: one chord. capture: screenshot",
+                        "expect: wait for an element. press: AX Press. click/scroll: at an element's centre or x/y (scroll a ScrollArea: its content's centre is usually off screen). type: text into the focused field. key: one chord. capture: screenshot",
                         enum: RunStep.Kind.allCases.map(\.rawValue)
                     ),
                     "role": .string(
-                        "Element filter: role, exact (e.g. Button). Filters apply to expect, press, click, scroll"
+                        "Element filter: role, exact (e.g. Button). Filters apply to expect, press, click, scroll; when several elements match, an exact label wins over an earlier partial one"
                     ),
                     "title": .string("Element filter: title or description (case-insensitive substring)"),
                     "value": .string("Element filter: value (case-insensitive substring)"),

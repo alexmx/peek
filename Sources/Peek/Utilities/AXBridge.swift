@@ -183,14 +183,17 @@ enum AXBridge {
     }
 
     /// Get the AXUIElement for a specific window by CGWindowID: a top-level window, or a
-    /// sheet attached to one or to another sheet (an alert on an edit sheet). Nil when nothing matches — AX doesn't
-    /// expose background tabs
-    /// or windows on another Space, and another window must never stand in for the one asked
-    /// for. Exception: if the app reports no window IDs at all (the private bridge is
-    /// unsupported) and has exactly one window, that window is returned. Throws
-    /// like `answer`.
+    /// sheet attached to one or to another sheet (an alert on an edit sheet). Nil when
+    /// nothing matches — AX doesn't expose background tabs or windows on another Space, and
+    /// another window must never stand in for the one asked for. Exception: if the app
+    /// reports no window IDs at all (the private bridge is unsupported) and has exactly one
+    /// window, that window is returned. Throws like `answer`.
     static func window(pid: pid_t, windowID: CGWindowID) throws -> AXUIElement? {
-        let windows = try windows(pid: pid)
+        try window(windowID, in: windows(pid: pid))
+    }
+
+    /// `window(pid:windowID:)` among an app's top-level `windows`, already read.
+    private static func window(_ windowID: CGWindowID, in windows: [AXUIElement]) throws -> AXUIElement? {
         guard !windows.isEmpty else { return nil }
 
         let ids = windows.map(cgWindowID(of:))
@@ -211,12 +214,44 @@ enum AXBridge {
         return nil
     }
 
-    /// The CGWindowIDs of an app's top-level windows (as `windows`). Nil when one of them has
-    /// none: the private bridge is unsupported, so the set wouldn't be complete. Throws like
-    /// `answer`.
-    static func topLevelWindowIDs(pid: pid_t) throws -> Set<CGWindowID>? {
-        let ids = try windows(pid: pid).map(cgWindowID(of:))
-        guard ids.allSatisfy({ $0 != nil }) else { return nil }
+    // MARK: - Quick checks
+
+    /// How long a quick check waits for an app to answer, in seconds. A quick check helps
+    /// choose or confirm a window and says "don't know" (nil) rather than wait for a silent
+    /// app: the command's own read reports that app, after `defaultPatience`, so waiting here
+    /// too would double the time to say so. Not a verdict on the app, which only `answer` gives.
+    private static let quickCheckTimeout: Float = 0.25
+
+    /// An app's top-level windows, read with `quickCheckTimeout`. Nil when the app doesn't
+    /// answer in time or exposes none.
+    private static func quickWindows(pid: pid_t) -> [AXUIElement]? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, quickCheckTimeout)
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref) == .success,
+              let windows = ref as? [AXUIElement], !windows.isEmpty
+        else { return nil }
+        return windows
+    }
+
+    /// Whether accessibility reaches `windowID` (as `window(pid:windowID:)` would find it). A
+    /// quick check: nil when the app doesn't answer in time.
+    static func reaches(pid: pid_t, windowID: CGWindowID) -> Bool? {
+        guard let windows = quickWindows(pid: pid) else { return nil }
+        do {
+            return try window(windowID, in: windows) != nil
+        } catch {
+            return nil
+        }
+    }
+
+    /// The CGWindowIDs of an app's top-level windows. A quick check: nil when the app doesn't
+    /// answer in time, or when one of its windows has no ID (the private bridge is
+    /// unsupported, so the set wouldn't be complete).
+    static func topLevelWindowIDs(pid: pid_t) -> Set<CGWindowID>? {
+        guard let ids = quickWindows(pid: pid)?.map(cgWindowID(of:)), ids.allSatisfy({ $0 != nil }) else {
+            return nil
+        }
         return Set(ids.compactMap(\.self))
     }
 

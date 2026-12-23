@@ -299,9 +299,18 @@ def absent_fails_when_the_app_quits(smoke):
 
 
 def a_frozen_app_is_reported(smoke):
+    """Reported once, after the ~4.6s an app may stay silent: choosing its window (`--pid`)
+    mustn't wait for it as well."""
     pid, _ = smoke.launch()
     code, report, _ = smoke.run({"pid": pid, "steps": [press("Freeze"), expect(title="Count", timeout=1)]})
     check(code == 1 and report["failure"]["reason"] == "app not responding", "wrong failure", report)
+    start = time.time()
+    found = subprocess.run(
+        [smoke.peek, "find", "--pid", str(pid), "--title", "Count"], capture_output=True, text=True
+    )
+    took = time.time() - start
+    check(found.returncode != 0 and "isn't responding" in found.stderr, "find: " + found.stderr.strip())
+    check(took < 7, "find took %.1fs to report the frozen app" % took)
 
 
 def absent_fails_on_a_background_tab(smoke):
