@@ -60,8 +60,8 @@ struct StepRunnerTests {
                 },
                 click: { x, y, _ in try await self.act("click \(x),\(y)") },
                 scroll: { x, y, dx, dy in try await self.act("scroll \(x),\(y) by \(dx),\(dy)") },
-                type: { text, _ in try await self.act("type \(text)") },
-                key: { code, _, _ in try await self.act("key \(code)") },
+                type: { text, focused in try await self.act("type \(text)" + (focused ? " if focused" : "")) },
+                key: { code, _, focused in try await self.act("key \(code)" + (focused ? " if focused" : "")) },
                 capture: { output, label in
                     self.log.append("capture \(label)")
                     if let error = self.captureError { throw error }
@@ -82,6 +82,16 @@ struct StepRunnerTests {
     }
 
     // MARK: - Order and stopping
+
+    @Test
+    func keystrokesPassOnWhetherTheyRequireFocus() async throws {
+        let app = FakeApp()
+        _ = try await run(app, """
+        { "do": "type", "text": "hi", "require_focus": true }, { "do": "key", "key": "return", "require_focus": true },
+        { "do": "type", "text": "hi" }
+        """)
+        #expect(app.log.filter { $0 != "settle" } == ["type hi if focused", "key 36 if focused", "type hi"])
+    }
 
     @Test
     func runsStepsInOrderAndSettlesOnlyAfterOnesThatAct() async throws {

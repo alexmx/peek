@@ -29,12 +29,15 @@ extension RunActions {
         }
 
         // Stricter than the `type` and `key` commands, which only need the app to have the keyboard: a run
-        // stops unless its window is in front too.
+        // also stops if the app, or the target window if there is one, can't be brought to the front.
         func prepareForKeys(requireFocus: Bool) async throws -> ElementOwner? {
-            if !requireFocus { try await WindowTarget.activate(windowID: windowID, app: nil, pid: pid) }
-            return try await WindowTarget.prepareForKeys(
-                windowID: windowID, app: nil, pid: pid, requireFocus: requireFocus
-            ).target
+            if requireFocus {
+                return try await WindowTarget.prepareForKeys(
+                    windowID: windowID, app: nil, pid: pid, requireFocus: true
+                ).target
+            }
+            try await WindowTarget.activate(windowID: windowID, app: nil, pid: pid)
+            return try await WindowTarget.activatedDestination(target: ElementOwner(pid: pid)).target
         }
 
         return RunActions(

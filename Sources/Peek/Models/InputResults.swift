@@ -69,6 +69,10 @@ extension ElementOwner {
         self.init(pid: pid, app: app?.localizedName, bundleID: app?.bundleIdentifier)
     }
 
+    init(_ app: NSRunningApplication) {
+        self.init(pid: app.processIdentifier, app: app.localizedName, bundleID: app.bundleIdentifier)
+    }
+
     /// "'Notes' (pid 123)", for messages.
     var label: String {
         app.map { "'\($0)' (pid \(pid))" } ?? "pid \(pid)"

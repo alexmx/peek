@@ -4,16 +4,22 @@ import Foundation
 /// another app stays in front (Spotlight, a clipboard manager), and that app gets the keys.
 enum KeyboardFocus {
     /// The app that has the keyboard; nil when macOS doesn't say.
-    static func owner() -> ElementOwner? {
+    static var ownerPID: pid_t? {
         guard let pid = typingFocusProcess?(), pid > 0 else { return nil }
-        return ElementOwner(pid: pid)
+        return pid
     }
 
     /// The app keystrokes go to, as far as peek can tell: the keyboard's owner, else the app
     /// in front.
     static func receiver() async -> ElementOwner? {
-        if let owner = owner() { return owner }
+        if let ownerPID { return ElementOwner(pid: ownerPID) }
         return await InteractionManager.frontmostApp()
+    }
+
+    /// Whether keystrokes go to `pid`; see `receiver`. Cheaper, for checks made repeatedly.
+    static func isReceiver(_ pid: pid_t) async -> Bool {
+        if let ownerPID { return ownerPID == pid }
+        return await InteractionManager.frontmostApp()?.pid == pid
     }
 
     /// Private API: accessibility's own answer (AXFocusedApplication on the system-wide

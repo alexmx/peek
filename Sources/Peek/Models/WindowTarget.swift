@@ -79,6 +79,8 @@ struct WindowTarget: ParsableArguments {
     static func prepareForKeys(
         windowID: UInt32?, app: String?, pid: pid_t?, requireFocus: Bool = false
     ) async throws -> KeyDestination {
+        // Without it, macOS drops the keys and says nothing.
+        try PermissionManager.requireAccessibility()
         if requireFocus { return try await focusedDestination(windowID: windowID, app: app, pid: pid) }
 
         let target: ElementOwner?
@@ -87,9 +89,14 @@ struct WindowTarget: ParsableArguments {
         } catch PeekError.activationFailed(let pid, _) {
             target = ElementOwner(pid: pid)
         }
-        // The keyboard can follow the app a moment later.
+        return try await activatedDestination(target: target)
+    }
+
+    /// The destination of keys meant for `target`, just activated. The keyboard can follow the
+    /// app a moment later.
+    static func activatedDestination(target: ElementOwner?) async throws -> KeyDestination {
         let deadline = AXDeadline(limit: 0.3)
-        while let target, await KeyboardFocus.receiver()?.pid != target.pid, !deadline.hasPassed {
+        while let target, await !KeyboardFocus.isReceiver(target.pid), !deadline.hasPassed {
             try await Delay.milliseconds(20)
         }
         return try await KeyDestination(target: target, receiver: KeyboardFocus.receiver())
@@ -102,14 +109,14 @@ struct WindowTarget: ParsableArguments {
             throw ValidationError("Requiring focus needs a target: an app, a pid or a window ID.")
         }
         let target = try await ElementOwner(pid: resolvePID(windowID: windowID, app: app, pid: pid))
+        if AXBridge.hasExited(target.pid) { throw PeekError.appQuit(target.pid) }
+        // Read first: it can take a while, and who has the keyboard must hold when the keys are sent.
+        let focused = try windowID.flatMap { _ in try AXBridge.focusedWindowID(pid: target.pid) }
         // Not `receiver`: the app in front is only a guess at who has the keyboard.
-        guard let owner = KeyboardFocus.owner() else { throw PeekError.keyboardOwnerUnknown }
-        let destination = try KeyDestination(target: target, receiver: owner)
-        if let windowID {
-            let focused = try AXBridge.focusedWindowID(pid: target.pid)
-            guard focused == windowID else {
-                throw PeekError.windowNotFocused(windowID, target: target, focused: focused)
-            }
+        guard let ownerPID = KeyboardFocus.ownerPID else { throw PeekError.keyboardOwnerUnknown }
+        let destination = try KeyDestination(target: target, receiver: ElementOwner(pid: ownerPID))
+        if let windowID, focused != windowID {
+            throw PeekError.windowNotFocused(windowID, target: target, focused: focused)
         }
         return destination
     }

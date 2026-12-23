@@ -94,7 +94,7 @@ enum PeekError: LocalizedError {
         case .keysOffTarget(let target, let receiver):
             "No keys were sent: \(receiver?.label ?? "no app") has the keyboard, not the target \(target.label). Close whatever holds the keyboard, or click in the target, then retry."
         case .typingInterrupted(let typed, let total, let target, let receiver):
-            "Stopped after \(typed) of \(total) characters: \(receiver?.label ?? "no app") took the keyboard from \(target.label), and may have got the last one. Check what the text field holds before typing the rest."
+            "Stopped after \(typed) of \(total) characters: \(receiver?.label ?? "no app") took the keyboard from \(target.label)\(typed == 0 ? "." : ", and may have got the last one. Check what the text field holds before typing the rest.")"
         case .keyboardOwnerUnknown:
             "No keys were sent: macOS doesn't say which app has the keyboard, so focus can't be required. Retry without requiring it to activate the target instead."
         case .windowNotFocused(let id, let target, let focused):

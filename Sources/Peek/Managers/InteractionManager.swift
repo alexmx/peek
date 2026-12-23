@@ -48,7 +48,7 @@ enum InteractionManager {
         try PermissionManager.requireAccessibility()
 
         guard let app = AppManager.application(pid: pid) else {
-            throw PeekError.windowNotFound(windowID)
+            throw AXBridge.hasExited(pid) ? PeekError.appQuit(pid) : PeekError.windowNotFound(windowID)
         }
 
         let name = app.localizedName ?? "Unknown"
@@ -85,7 +85,7 @@ enum InteractionManager {
         try PermissionManager.requireAccessibility()
 
         guard let app = AppManager.application(pid: pid) else {
-            throw PeekError.appNotFound("pid \(pid)")
+            throw AXBridge.hasExited(pid) ? PeekError.appQuit(pid) : PeekError.appNotFound("pid \(pid)")
         }
         let name = app.localizedName ?? "Unknown"
 
@@ -146,7 +146,7 @@ enum InteractionManager {
     @MainActor
     static func frontmostApp() -> ElementOwner? {
         RunLoop.main.run(mode: .default, before: .now)
-        return NSWorkspace.shared.frontmostApplication.map { ElementOwner(pid: $0.processIdentifier) }
+        return NSWorkspace.shared.frontmostApplication.map(ElementOwner.init)
     }
 
     /// True if `windowID` is the front-most window *within its own CG window layer*.
@@ -654,14 +654,11 @@ enum InteractionManager {
             // Reported after `withModifiers`, which has to release Shift first.
             await withModifiers(flags) {
                 for char in run.characters {
-                    if let target {
-                        let receiver = await KeyboardFocus.receiver()
-                        guard receiver?.pid == target.pid else {
-                            interruption = .typingInterrupted(
-                                typed: typed, of: text.count, target: target, receiver: receiver
-                            )
-                            return
-                        }
+                    if let target, await !KeyboardFocus.isReceiver(target.pid) {
+                        interruption = await .typingInterrupted(
+                            typed: typed, of: text.count, target: target, receiver: KeyboardFocus.receiver()
+                        )
+                        return
                     }
                     typed += 1
                     postKeyPress(KeyMapping.lookup(char).keyCode, flags: flags, text: String(char))
