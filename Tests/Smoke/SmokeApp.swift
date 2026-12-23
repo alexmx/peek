@@ -3,14 +3,16 @@ import AppKit
 // The app `smoke.py` drives with `peek run`. Each button sets up one scenario. It has no
 // menus, so a keystroke that reaches it by mistake can't close or quit anything.
 //
-// Usage: SmokeApp <log file>. The log gets "pid <n>" at launch and "pressed <n>" per press of
-// Count, so the script can tell what actually happened.
+// Usage: SmokeApp <log file>. The log gets "pid <n>" at launch, "pressed <n>" per press of
+// Count and "removed" when the sheet's alert is confirmed, so the script can tell what
+// actually happened.
 
 @MainActor
 final class SmokeApp: NSObject, NSApplicationDelegate {
     private let log: FileHandle?
     private var window: NSWindow!
     private var extraWindows: [NSWindow] = []
+    private var sheet: NSWindow?
     private let status = NSTextField(labelWithString: "Idle")
     private let field = NSTextField(string: "")
     private var presses = 0
@@ -32,7 +34,7 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
             ("Open Tab", #selector(openTab)), ("Freeze", #selector(freeze)),
             ("Quit Soon", #selector(quitSoon)), ("Close Me", #selector(closeMe)),
             ("Round 2", #selector(count)), ("Round 20", #selector(count)),
-            ("Add Slow", #selector(addSlow))
+            ("Add Slow", #selector(addSlow)), ("Open Sheet", #selector(openSheet))
         ]
         for (index, (title, action)) in buttons.enumerated() {
             add(title, y: 410 - index * 36, action)
@@ -134,6 +136,33 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
 
     @objc private func closeSecond() {
         extraWindows.first { $0.title == "Second" }?.close()
+    }
+
+    /// Opens a sheet whose "Remove Item…" button opens an alert sheet on it: an alert in a sheet,
+    /// as an edit sheet asks to confirm a removal. The sheet's button also contains "Remove".
+    @objc private func openSheet() {
+        let sheet = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 200), styleMask: [.titled], backing: .buffered,
+            defer: false
+        )
+        let remove = NSButton(title: "Remove Item…", target: self, action: #selector(confirmRemoval))
+        remove.frame = NSRect(x: 20, y: 20, width: 150, height: 26)
+        sheet.contentView?.addSubview(remove)
+        self.sheet = sheet
+        window.beginSheet(sheet)
+    }
+
+    @objc private func confirmRemoval() {
+        guard let sheet else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove the item?"
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: sheet) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            self.write("removed")
+            self.window.endSheet(sheet)
+        }
     }
 
     /// Adds, last in the window, a button whose label takes 2s to read.

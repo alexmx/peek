@@ -77,6 +77,8 @@ Xcode Device Hub windows bridge the simulated device's accessibility tree: `find
 
 Device Hub input: keys reach the device only with Device Hub's **Capture Keyboard** toggle on (an AX checkbox — `action --do Press --title "Capture Keyboard"`). `key`/`type`/`click` press modifier keys as separate key events, like a real keyboard, because Device Hub drops ⌘/⇧ sent only as event flags (with Simulate Trackpad on, ⌘-click and shift-click then multi-select on the device). Hover (`move`) reaches the device only with Device > Simulate Trackpad or Mouse on. Back-swipes: start `drag` mid-content, not at a pane's edge.
 
+Sheets, including an alert on a sheet, are reachable by their own window ID and lie in their window's tree; a hit-test tries them before the content under them. macOS 27 draws an alert sheet in an extra on-screen window with no accessibility element, in front: `--app`/`--pid` pass over a window accessibility can't reach for the next one (`WindowTarget.frontmostMatch`), and activation doesn't count it against the target.
+
 Coordinate commands (`click`/`drag`/`scroll`) with a target verify the point lands on that app/window — raising an occluded target window, or erroring (`coordinateOffTarget`) when the coordinates are stale or over another window. For `drag` only the start point is checked: the press decides what's dragged, and the drop may land anywhere (a window moved or resized outward, a drop onto another app). This guards both the CLI and MCP paths.
 
 ### Discovery

@@ -183,7 +183,8 @@ enum AXBridge {
     }
 
     /// Get the AXUIElement for a specific window by CGWindowID: a top-level window, or a
-    /// sheet attached to one. Nil when nothing matches — AX doesn't expose background tabs
+    /// sheet attached to one or to another sheet (an alert on an edit sheet). Nil when nothing matches — AX doesn't
+    /// expose background tabs
     /// or windows on another Space, and another window must never stand in for the one asked
     /// for. Exception: if the app reports no window IDs at all (the private bridge is
     /// unsupported) and has exactly one window, that window is returned. Throws
@@ -196,9 +197,13 @@ enum AXBridge {
         if let index = ids.firstIndex(of: windowID) {
             return windows[index]
         }
-        let sheets = try windows.flatMap { try (children(of: $0) ?? []).filter(isSheet) }
-        if let sheet = sheets.first(where: { cgWindowID(of: $0) == windowID }) {
-            return sheet
+        var sheets = windows
+        while true {
+            sheets = try sheets.flatMap { try (children(of: $0) ?? []).filter(isSheet) }
+            if sheets.isEmpty { break }
+            if let sheet = sheets.first(where: { cgWindowID(of: $0) == windowID }) {
+                return sheet
+            }
         }
         if windows.count == 1, ids.allSatisfy({ $0 == nil }) {
             return windows[0]

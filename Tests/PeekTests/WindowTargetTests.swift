@@ -127,6 +127,53 @@ struct WindowTargetTests {
         #expect(result.windowID == 400)
     }
 
+    // MARK: - Windows accessibility can't reach
+
+    /// macOS 27 draws an alert sheet in an on-screen window with no accessibility element,
+    /// in front of the app's windows. Ark: alert window 8014 over edit sheet 8010.
+    private let alertOverSheet = [
+        WindowInfo(windowID: 8014, ownerName: "Ark", windowTitle: "", pid: 49, frame: .zero, isOnScreen: true),
+        WindowInfo(windowID: 8010, ownerName: "Ark", windowTitle: "Untitled", pid: 49, frame: .zero, isOnScreen: true),
+        WindowInfo(windowID: 7940, ownerName: "Ark", windowTitle: "Ark", pid: 49, frame: .zero, isOnScreen: true)
+    ]
+
+    @Test
+    func skipsAFrontWindowAccessibilityCantReach() throws {
+        let byApp = try WindowTarget.findWindow(
+            in: alertOverSheet, frontToBack: [8014, 8010, 7940], reachable: { $0.windowID != 8014 }, app: "Ark"
+        )
+        let byPID = try WindowTarget.findWindow(
+            in: alertOverSheet, frontToBack: [8014, 8010, 7940], reachable: { $0.windowID != 8014 }, pid: 49
+        )
+        #expect(byApp.windowID == 8010 && byPID.windowID == 8010)
+    }
+
+    /// None reachable, or the app doesn't answer: the front window, as before, so the
+    /// command reports why it can't be read.
+    @Test
+    func keepsTheFrontWindowWhenNoneCanBeChecked() throws {
+        let none = try WindowTarget.findWindow(
+            in: alertOverSheet, frontToBack: [8014, 8010, 7940], reachable: { _ in false }, pid: 49
+        )
+        #expect(none.windowID == 8014)
+        let silent = try WindowTarget.findWindow(
+            in: alertOverSheet, frontToBack: [8014, 8010, 7940], reachable: { _ in throw PeekError.appNotResponding(
+                49,
+                "Ark"
+            ) },
+            pid: 49
+        )
+        #expect(silent.windowID == 8014)
+    }
+
+    @Test
+    func anExplicitWindowIDIsNotChecked() throws {
+        let result = try WindowTarget.findWindow(
+            in: alertOverSheet, frontToBack: [8014, 8010, 7940], reachable: { _ in false }, windowID: 8014
+        )
+        #expect(result.windowID == 8014)
+    }
+
     @Test
     func findWindowByAppFallsBackToWindowlessRunningApp() throws {
         // An app with no window (Dock, a menu-bar agent) resolves to the sentinel window 0.

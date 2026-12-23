@@ -98,6 +98,7 @@ struct WindowTarget: ParsableArguments {
                 in: windows,
                 runningApps: runningApps,
                 windowOwners: WindowManager.windowOwnerPIDs(),
+                reachable: { try AXBridge.window(pid: $0.pid, windowID: $0.windowID) != nil },
                 windowID: windowID,
                 app: app,
                 pid: pid
@@ -124,11 +125,13 @@ struct WindowTarget: ParsableArguments {
     /// `--app`/`--pid`. (`resolve` gives explicit IDs a different fallback: a direct
     /// CGWindowList lookup for windows the filtered listing drops.) `runningApps` is what an
     /// `--app` name falls back to when no window matches, preferring `windowOwners` — read
-    /// only on that fallback.
+    /// only on that fallback. `frontToBack` and `reachable`: see `frontmostMatch`.
     static func findWindow(
         in windows: [WindowInfo],
         runningApps: [AppManager.RunningApp] = [],
         windowOwners: @autoclosure () -> Set<pid_t> = [],
+        frontToBack: @autoclosure () -> [CGWindowID] = WindowManager.onScreenWindowIDsFrontToBack(),
+        reachable: (WindowInfo) throws -> Bool = { _ in true },
         windowID: UInt32? = nil,
         app: String? = nil,
         pid: pid_t? = nil
@@ -141,7 +144,7 @@ struct WindowTarget: ParsableArguments {
         }
         if let app {
             let matching = windows.filter { $0.ownerName.localizedCaseInsensitiveContains(app) }
-            if let window = frontmostMatch(matching) {
+            if let window = frontmostMatch(matching, frontToBack: frontToBack(), reachable: reachable) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
             if let running = AppManager.bestMatch(app, in: runningApps, windowOwners: windowOwners()) {
@@ -151,7 +154,7 @@ struct WindowTarget: ParsableArguments {
         }
         if let pid {
             let matching = windows.filter { $0.pid == pid }
-            if let window = frontmostMatch(matching) {
+            if let window = frontmostMatch(matching, frontToBack: frontToBack(), reachable: reachable) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
             if NSRunningApplication(processIdentifier: pid) != nil {
@@ -167,13 +170,28 @@ struct WindowTarget: ParsableArguments {
     /// window, so a multi-window app must resolve to its frontmost window; enumeration order
     /// (SCShareableContent) is unrelated to z-order and unstable across calls, which would
     /// otherwise route input into an arbitrary background window. Falls back to the first
-    /// on-screen window, then the first window, if none appear in the z-order list.
-    private static func frontmostMatch(_ matching: [WindowInfo]) -> WindowInfo? {
+    /// on-screen window, then the first window, if none appear in the z-order list
+    /// (`frontToBack`, on-screen window IDs).
+    ///
+    /// A window `reachable` says accessibility can't reach is passed over for the next one:
+    /// macOS 27 draws an alert sheet in an on-screen window with no accessibility element, in
+    /// front of the sheet it's attached to. When none is reachable, or the app doesn't answer,
+    /// it's the frontmost after all, so the command says why it can't be read.
+    private static func frontmostMatch(
+        _ matching: [WindowInfo],
+        frontToBack: [CGWindowID],
+        reachable: (WindowInfo) throws -> Bool
+    ) -> WindowInfo? {
         guard !matching.isEmpty else { return nil }
         let byID = Dictionary(matching.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-        for id in WindowManager.onScreenWindowIDsFrontToBack() where byID[id] != nil {
-            return byID[id]
+        let ordered = frontToBack.compactMap { byID[$0] }
+        guard let front = ordered.first else {
+            return matching.first(where: { $0.isOnScreen }) ?? matching.first
         }
-        return matching.first(where: { $0.isOnScreen }) ?? matching.first
+        do {
+            return try ordered.first(where: reachable) ?? front
+        } catch {
+            return front
+        }
     }
 }

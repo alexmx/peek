@@ -389,6 +389,41 @@ def an_unbundled_app_is_brought_forward(smoke):
     check(presses(log) == 1, "Count was pressed %d times" % presses(log))
 
 
+def an_alert_on_a_sheet_is_reached(smoke):
+    """An alert on a sheet, as an edit sheet confirms a removal. macOS 27 draws it in an
+    on-screen window accessibility can't reach, in front of the app's other windows: `--pid`
+    must pass over that window, a hit-test must find the alert's button rather than the
+    content under the sheets, and "Remove" must press the alert's button, not "Remove Item…"
+    or "Remove Me"."""
+    pid, log = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Sheet"), press("Remove Item…"), expect(role="Button", title="Cancel")
+    ]})
+    check(code == 0, "the alert didn't open", report)
+    found = subprocess.run(
+        [smoke.peek, "find", "--pid", str(pid), "--role", "Button", "--title", "Remove", "--format", "json"],
+        capture_output=True, text=True,
+    )
+    check(found.returncode == 0, "find --pid failed: " + found.stderr.strip())
+    button = [node for node in json.loads(found.stdout) if node["title"] == "Remove"]
+    check(len(button) == 1, "the alert's button wasn't found: " + found.stdout)
+    frame = button[0]["frame"]
+    x, y = frame["x"] + frame["width"] // 2, frame["y"] + frame["height"] // 2
+    hit = subprocess.run(
+        [smoke.peek, "find", "--pid", str(pid), "--x", str(x), "--y", str(y), "--format", "json"],
+        capture_output=True, text=True,
+    )
+    check(hit.returncode == 0 and json.loads(hit.stdout).get("title") == "Remove",
+          "hit-test found: " + hit.stdout + hit.stderr)
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Remove")]})
+    check(code == 0, "the press failed", report)
+    for _ in range(10):  # the alert's handler runs after the press returns
+        if "removed" in read_lines(log):
+            break
+        time.sleep(0.1)
+    check("removed" in read_lines(log), "the alert's Remove wasn't pressed")
+
+
 SCENARIOS = [
     every_step_passes,
     a_wrong_label_stops_the_run,
@@ -408,6 +443,7 @@ SCENARIOS = [
     a_bad_step_runs_nothing,
     two_targets_are_rejected,
     an_unbundled_app_is_brought_forward,
+    an_alert_on_a_sheet_is_reached,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,
 ]

@@ -284,6 +284,25 @@ struct AccessibilityManagerTests {
         #expect(result?.title == "Input")
     }
 
+    /// A sheet draws over the window's content but comes after it among the window's
+    /// children: on Ark, a hit-test on an alert's button found the content underneath.
+    @Test
+    func deepestNodePrefersASheetOverTheContentUnderIt() {
+        func node(_ role: String, _ title: String?, _ x: Int, _ y: Int, _ w: Int, _ h: Int, _ children: [AXNode] = [])
+            -> AXNode {
+            AXNode(
+                role: role, title: title, value: nil, description: nil, enabled: true,
+                frame: AXNode.FrameInfo(x: x, y: y, width: w, height: h), children: children
+            )
+        }
+        let alert = node("Sheet", "alert", 300, 300, 200, 100, [node("Button", "Remove", 400, 360, 80, 30)])
+        let sheet = node("Sheet", nil, 200, 200, 400, 300, [node("Button", "Remove Item…", 220, 450, 120, 30), alert])
+        let window = node("Window", nil, 0, 0, 800, 600, [node("ScrollArea", nil, 0, 0, 800, 600), sheet])
+        #expect(AccessibilityManager.deepestNode(in: window, x: 420, y: 370)?.title == "Remove")
+        #expect(AccessibilityManager.deepestNode(in: window, x: 230, y: 460)?.title == "Remove Item…")
+        #expect(AccessibilityManager.deepestNode(in: window, x: 10, y: 10)?.role == "ScrollArea")
+    }
+
     @Test
     func deepestNodeOutside() {
         let result = AccessibilityManager.deepestNode(in: simpleTree, x: 1000, y: 1000)

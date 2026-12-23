@@ -601,14 +601,17 @@ enum AccessibilityManager {
 
     // MARK: - Hit Testing
 
-    /// Find the deepest node containing the given point.
+    /// Find the deepest node containing the given point. Sheets draw over their parent's
+    /// content but come after it among its children, so they're tried first, the last
+    /// attached first.
     static func deepestNode(in node: AXNode, x: Int, y: Int) -> AXNode? {
         guard let f = node.frame,
               x >= f.x, x < f.x + f.width,
               y >= f.y, y < f.y + f.height
         else { return nil }
 
-        for child in node.children {
+        let sheets = node.children.filter { $0.role == "Sheet" }
+        for child in sheets.reversed() + node.children.filter({ $0.role != "Sheet" }) {
             if let deeper = deepestNode(in: child, x: x, y: y) {
                 return deeper
             }
