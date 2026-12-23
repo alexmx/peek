@@ -55,7 +55,9 @@ enum InteractionManager {
 
         // Skip activation only when the window is verifiably on top — a window missing from
         // the on-screen list (background tab, minimized, other Space) still needs the full path.
-        if isFrontmost(app), isWindowTopmost(windowID, requireOnScreen: true) {
+        // Read once: the app's own sheets and helper windows over the target don't block it.
+        let appWindows = try? AXBridge.topLevelWindowIDs(pid: pid)
+        if isFrontmost(app), isWindowTopmost(windowID, appWindows: appWindows, requireOnScreen: true) {
             return ActivateResult(pid: pid, windowID: windowID, app: name)
         }
 
@@ -66,7 +68,7 @@ enum InteractionManager {
                 app.activate()
                 AXBridge.raise(window)
             },
-            until: { isFrontmost(app) && isWindowTopmost(windowID) }
+            until: { isFrontmost(app) && isWindowTopmost(windowID, appWindows: appWindows) }
         )
 
         return ActivateResult(pid: pid, windowID: windowID, app: name)
@@ -148,10 +150,16 @@ enum InteractionManager {
     /// even though the app is frontmost and the field focused. If the window isn't in the
     /// on-screen list at all (minimized, on another Space, or a kind CGWindowList doesn't
     /// report), we can't verify z-order — don't block, unless `requireOnScreen` is set.
-    private static func isWindowTopmost(_ windowID: CGWindowID, requireOnScreen: Bool = false) -> Bool {
+    /// `appWindows`: see `isTopmostInLayer`.
+    private static func isWindowTopmost(
+        _ windowID: CGWindowID,
+        appWindows: Set<CGWindowID>?,
+        requireOnScreen: Bool = false
+    ) -> Bool {
         isTopmostInLayer(
             windowID: windowID,
             windows: WindowManager.windowRecords([.optionOnScreenOnly, .excludeDesktopElements]),
+            appWindows: appWindows,
             requireOnScreen: requireOnScreen
         )
     }
@@ -161,11 +169,25 @@ enum InteractionManager {
     /// `WindowManager.windowRecords` query)? Factored out of
     /// `isWindowTopmost` so the layer-scoping logic is deterministically testable without
     /// a live window server.
-    static func isTopmostInLayer(windowID: CGWindowID, windows: [WindowRecord], requireOnScreen: Bool = false) -> Bool {
+    ///
+    /// `appWindows` are the target app's top-level window IDs. When known, a window of the
+    /// app above the target blocks only if it's one of them: the target's sheets, and windows
+    /// with no accessibility element (macOS 27 draws an alert sheet in one), sit above it
+    /// while it is as far forward as it goes. Nil: every window above blocks.
+    static func isTopmostInLayer(
+        windowID: CGWindowID,
+        windows: [WindowRecord],
+        appWindows: Set<CGWindowID>? = nil,
+        requireOnScreen: Bool = false
+    ) -> Bool {
         guard let target = windows.first(where: { $0.windowID == windowID }) else {
             return !requireOnScreen
         }
-        let frontmostInLayer = windows.first(where: { $0.layer == target.layer })
+        let frontmostInLayer = windows.first { window in
+            guard window.layer == target.layer else { return false }
+            guard let appWindows, window.pid == target.pid else { return true }
+            return window.windowID == windowID || appWindows.contains(window.windowID)
+        }
         return frontmostInLayer?.windowID == windowID
     }
 

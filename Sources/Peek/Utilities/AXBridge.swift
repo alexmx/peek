@@ -206,6 +206,15 @@ enum AXBridge {
         return nil
     }
 
+    /// The CGWindowIDs of an app's top-level windows (as `windows`). Nil when one of them has
+    /// none: the private bridge is unsupported, so the set wouldn't be complete. Throws like
+    /// `answer`.
+    static func topLevelWindowIDs(pid: pid_t) throws -> Set<CGWindowID>? {
+        let ids = try windows(pid: pid).map(cgWindowID(of:))
+        guard ids.allSatisfy({ $0 != nil }) else { return nil }
+        return Set(ids.compactMap(\.self))
+    }
+
     private static func cgWindowID(of element: AXUIElement) -> CGWindowID? {
         var id: CGWindowID = 0
         return _AXUIElementGetWindow(element, &id) == .success ? id : nil

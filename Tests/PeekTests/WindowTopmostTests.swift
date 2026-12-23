@@ -5,10 +5,10 @@ import Testing
 @Suite("isTopmostInLayer z-order logic")
 struct WindowTopmostTests {
     /// Build a front-to-back window list the way an on-screen CGWindowList query returns it.
-    private func windows(_ entries: [(id: CGWindowID, layer: Int)]) -> [WindowRecord] {
+    private func windows(_ entries: [(id: CGWindowID, layer: Int)], pid: pid_t = 1) -> [WindowRecord] {
         entries.map { entry in
             WindowRecord(
-                windowID: entry.id, pid: 1, ownerName: "", title: "",
+                windowID: entry.id, pid: pid, ownerName: "", title: "",
                 bounds: .zero, layer: entry.layer, isOnScreen: true, alpha: 1
             )
         }
@@ -78,5 +78,34 @@ struct WindowTopmostTests {
         #expect(!InteractionManager.isTopmostInLayer(windowID: 999, windows: list, requireOnScreen: true))
         #expect(!InteractionManager.isTopmostInLayer(windowID: 10, windows: [], requireOnScreen: true))
         #expect(InteractionManager.isTopmostInLayer(windowID: 10, windows: list, requireOnScreen: true))
+    }
+
+    // The Ark report: an alert sheet (8010) and an AX-less window drawn for its alert (8014)
+    // sit above the main window (7940). Activation raised Ark, yet waited for 7940 to be
+    // the front window and failed. Only the app's other top-level windows should block.
+
+    @Test
+    func ownSheetsAboveDoNotBlock() {
+        let list = windows([(8014, 0), (8010, 0), (7940, 0)])
+        #expect(InteractionManager.isTopmostInLayer(windowID: 7940, windows: list, appWindows: [7940, 7943]))
+    }
+
+    @Test
+    func ownOtherTopLevelWindowAboveBlocks() {
+        let list = windows([(8014, 0), (7943, 0), (7940, 0)])
+        #expect(!InteractionManager.isTopmostInLayer(windowID: 7940, windows: list, appWindows: [7940, 7943]))
+    }
+
+    @Test
+    func anotherAppsWindowAboveBlocks() {
+        let list = windows([(900, 0)], pid: 2) + windows([(8010, 0), (7940, 0)])
+        #expect(!InteractionManager.isTopmostInLayer(windowID: 7940, windows: list, appWindows: [7940]))
+    }
+
+    /// Without the app's windows (unreadable), every window above blocks, as before.
+    @Test
+    func unknownAppWindowsKeepTheStrictCheck() {
+        let list = windows([(8010, 0), (7940, 0)])
+        #expect(!InteractionManager.isTopmostInLayer(windowID: 7940, windows: list, appWindows: nil))
     }
 }
