@@ -376,15 +376,21 @@ struct MenuNodeTests {
     func aFrameSurvivesCopiesAndIsShown() throws {
         let frame = AXNode.FrameInfo(x: 900, y: 0, width: 30, height: 24)
         let clock = MenuNode(
-            title: "Clock", role: "MenuBarItem", enabled: true, shortcut: nil, frame: frame, children: []
+            title: "Clock", role: "MenuBarItem", enabled: true, shortcut: nil, frame: frame, visible: true, children: []
         )
         #expect(clock.withPath("Clock").frame == frame)
         #expect(clock.pruned(toDepth: 0).frame == frame)
         #expect(item("", role: "MenuBar", [clock]).textLines() == ["Clock  (900, 0) 30x24"])
         let unlabelled = MenuNode(
-            title: "", role: "MenuBarItem", enabled: true, shortcut: nil, frame: frame, children: [item("Lock")]
+            title: "", role: "MenuBarItem", enabled: true, shortcut: nil, frame: frame, visible: true,
+            children: [item("Lock")]
         )
         #expect(item("", role: "MenuBar", [unlabelled]).textLines() == ["(no label)  (900, 0) 30x24", "  Lock"])
+        let hidden = MenuNode(
+            title: "Sync", role: "Button", enabled: true, shortcut: nil, visible: false, children: []
+        )
+        #expect(item("", role: "MenuBar", [hidden.withPath("Sync")]).textLines() == ["Sync  (hidden)"])
+        #expect(hidden.pruned(toDepth: 0).visible == false)
         let json = try String(decoding: JSONEncoder().encode(clock), as: UTF8.self)
         #expect(json.contains("\"frame\""))
         #expect(try !String(decoding: JSONEncoder().encode(item("New")), as: UTF8.self).contains("frame"))

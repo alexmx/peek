@@ -76,11 +76,17 @@ enum MenuBarManager {
         extras && (role == "MenuBarItem" || role == "Button")
     }
 
-    /// The position to report for a menu element: a status item's, if it has a size.
-    static func reportedFrame(of node: AXNode, extras: Bool) -> AXNode.FrameInfo? {
-        guard isStatusItem(role: node.role, extras: extras), let frame = node.frame,
-              frame.width > 0, frame.height > 0 else { return nil }
-        return frame
+    /// Whether a menu element is a visible status item, and where. Nil for anything but a
+    /// status item. When the menu bar is full, macOS hides some and gives them all the same
+    /// position, where something else is, so a hidden one has no frame. `isOnTop` says whether
+    /// the item is what's on screen in a rect; `visible` is nil when it can't tell.
+    static func placement(
+        of node: AXNode, extras: Bool, isOnTop: (CGRect) -> Bool?
+    ) -> (visible: Bool?, frame: AXNode.FrameInfo?)? {
+        guard isStatusItem(role: node.role, extras: extras) else { return nil }
+        guard let frame = node.frame, frame.width > 0, frame.height > 0 else { return (false, nil) }
+        let visible = isOnTop(CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height))
+        return (visible, visible == false ? nil : frame)
     }
 
     static func searchMenuElements(
@@ -100,12 +106,14 @@ enum MenuBarManager {
         if isMenuEntry(role: node.role, extras: extras), !label.isEmpty,
            label.localizedCaseInsensitiveContains(title) {
             let shortcut = try reader.menuShortcut(of: element)
+            let placement = placement(of: node, extras: extras) { AXBridge.isOnTop(element, in: $0) }
             let menuNode = MenuNode(
                 title: label,
                 role: node.role,
                 enabled: node.enabled ?? true,
                 shortcut: shortcut,
-                frame: reportedFrame(of: node, extras: extras),
+                frame: placement?.frame,
+                visible: placement?.visible,
                 children: []
             )
             results.append(menuNode.withPath(currentPath.joined(separator: " > ")))
@@ -265,12 +273,14 @@ enum MenuBarManager {
             try buildMenuNode(from: $0, depth: depth + 1, extras: extras, reader: reader)
         }
 
+        let placement = placement(of: node, extras: extras) { AXBridge.isOnTop(element, in: $0) }
         return MenuNode(
             title: menuLabel(node),
             role: node.role,
             enabled: node.enabled ?? true,
             shortcut: shortcut,
-            frame: reportedFrame(of: node, extras: extras),
+            frame: placement?.frame,
+            visible: placement?.visible,
             children: childNodes
         )
     }

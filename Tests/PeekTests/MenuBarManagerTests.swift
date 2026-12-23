@@ -24,7 +24,7 @@ struct MenuBarManagerTests {
         #expect(MenuBarManager.pathSegments("Clear Menu") == ["Clear Menu"])
     }
 
-    // MARK: - reportedFrame() Tests
+    // MARK: - placement() Tests
 
     private func node(_ role: String, _ frame: CGRect?) -> AXNode {
         AXNode(
@@ -39,19 +39,37 @@ struct MenuBarManagerTests {
     }
 
     @Test
-    func onlyStatusItemsReportTheirFrame() {
+    func onlyStatusItemsHaveAPlacement() throws {
         let rect = CGRect(x: 900, y: 0, width: 30, height: 24)
         for role in ["MenuBarItem", "Button"] {
-            #expect(MenuBarManager.reportedFrame(of: node(role, rect), extras: true) == AXNode.FrameInfo(rect))
-            #expect(MenuBarManager.reportedFrame(of: node(role, rect), extras: false) == nil)
+            let placement = try #require(MenuBarManager.placement(of: node(role, rect), extras: true) { $0 == rect })
+            #expect(placement.visible == true)
+            #expect(placement.frame == AXNode.FrameInfo(rect))
+            #expect(MenuBarManager.placement(of: node(role, rect), extras: false) { _ in true } == nil)
         }
-        #expect(MenuBarManager.reportedFrame(of: node("MenuItem", rect), extras: true) == nil)
+        #expect(MenuBarManager.placement(of: node("MenuItem", rect), extras: true) { _ in true } == nil)
     }
 
     @Test
-    func aStatusItemWithoutASizeReportsNoFrame() {
-        #expect(MenuBarManager.reportedFrame(of: node("Button", .zero), extras: true) == nil)
-        #expect(MenuBarManager.reportedFrame(of: node("Button", nil), extras: true) == nil)
+    func aHiddenStatusItemReportsNoFrame() throws {
+        let rect = CGRect(x: 900, y: 0, width: 30, height: 24)
+        let covered = try #require(MenuBarManager.placement(of: node("Button", rect), extras: true) { _ in false })
+        #expect(covered.visible == false)
+        #expect(covered.frame == nil)
+        for frame in [CGRect.zero, nil] {
+            let placement = try #require(MenuBarManager.placement(of: node("Button", frame), extras: true) { _ in
+                true
+            })
+            #expect(placement.visible == false)
+        }
+    }
+
+    @Test
+    func aStatusItemThatMayBeHiddenKeepsItsFrame() throws {
+        let rect = CGRect(x: 900, y: 0, width: 30, height: 24)
+        let placement = try #require(MenuBarManager.placement(of: node("MenuBarItem", rect), extras: true) { _ in nil })
+        #expect(placement.visible == nil)
+        #expect(placement.frame == AXNode.FrameInfo(rect))
     }
 
     // MARK: - isMenuEntry() Tests

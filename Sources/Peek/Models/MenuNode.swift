@@ -6,9 +6,12 @@ struct MenuNode: Encodable {
     let enabled: Bool
     let shortcut: String?
     let path: String?
-    /// Where a status item is on screen, to click or hover it by coordinates. Nil for the
-    /// items of a menu, which have no useful position while it's closed.
+    /// Where a status item is on screen, unless it's hidden, to click or hover it by coordinates. Nil for
+    /// the items of a menu, which have no useful position while it's closed.
     let frame: AXNode.FrameInfo?
+    /// Whether a status item is on screen, or hidden because the menu bar is full. Nil when
+    /// that can't be told, and for the items of a menu.
+    let visible: Bool?
     let children: [MenuNode]
 
     init(
@@ -18,6 +21,7 @@ struct MenuNode: Encodable {
         shortcut: String?,
         path: String? = nil,
         frame: AXNode.FrameInfo? = nil,
+        visible: Bool? = nil,
         children: [MenuNode]
     ) {
         self.title = title
@@ -26,6 +30,7 @@ struct MenuNode: Encodable {
         self.shortcut = shortcut
         self.path = path
         self.frame = frame
+        self.visible = visible
         self.children = children
     }
 
@@ -41,19 +46,21 @@ struct MenuNode: Encodable {
         try container.encodeIfPresent(shortcut, forKey: .shortcut)
         try container.encodeIfPresent(path, forKey: .path)
         try container.encodeIfPresent(frame, forKey: .frame)
+        try container.encodeIfPresent(visible, forKey: .visible)
         if !children.isEmpty {
             try container.encode(children, forKey: .children)
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, role, enabled, shortcut, path, frame, children
+        case title, role, enabled, shortcut, path, frame, visible, children
     }
 
     /// Copy without children and with a menu path, for flat search results.
     func withPath(_ path: String) -> MenuNode {
         MenuNode(
-            title: title, role: role, enabled: enabled, shortcut: shortcut, path: path, frame: frame, children: []
+            title: title, role: role, enabled: enabled, shortcut: shortcut, path: path, frame: frame,
+            visible: visible, children: []
         )
     }
 
@@ -70,6 +77,7 @@ struct MenuNode: Encodable {
             shortcut: shortcut,
             path: path,
             frame: frame,
+            visible: visible,
             children: nextChildren
         )
     }
@@ -88,7 +96,7 @@ extension MenuNode {
         let indent = String(repeating: "  ", count: depth)
 
         // A status item with no label is still worth a line: its position is what identifies it.
-        guard !title.isEmpty || frame != nil else {
+        guard !title.isEmpty || frame != nil || visible != nil else {
             if role == "MenuItem" { return ["\(indent)---"] }
             // An untitled container (an AXMenu, the AXGroup around a status item) adds no line
             // of its own; its children take its place.
@@ -99,6 +107,7 @@ extension MenuNode {
         if !enabled { line += "  (disabled)" }
         if let shortcut { line += "  \(shortcut)" }
         if let frame { line += "  \(frame.text)" }
+        if visible == false { line += "  (hidden)" }
         if !children.isEmpty, role != "MenuBarItem" { line += "  >" }
         return [line] + children.flatMap { $0.lines(depth: depth + 1) }
     }

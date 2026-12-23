@@ -24,7 +24,10 @@ struct MenuCommand: AsyncParsableCommand {
     )
     var path: String?
 
-    @Flag(name: .long, help: "Operate on the status-item (menu bar extra) bar instead of the main menu bar")
+    @Flag(
+        name: .long,
+        help: "Operate on the status-item (menu bar extra) bar instead of the main menu bar. Lists where each item is, or that it's hidden. --click leaves the item's app active; for a click like a user's, use `peek click` at the item's centre, without --app or --pid."
+    )
     var extras = false
 
     @Option(name: .long, help: "Output format")
@@ -54,6 +57,7 @@ struct MenuCommand: AsyncParsableCommand {
                     if !item.enabled { line += "  (disabled)" }
                     if let shortcut = item.shortcut { line += "  \(shortcut)" }
                     if let frame = item.frame { line += "  \(frame.text)" }
+                    if item.visible == false { line += "  (hidden)" }
                     if let path = item.path { line += "  [\(path)]" }
                     print(line)
                 }

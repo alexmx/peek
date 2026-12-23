@@ -95,13 +95,25 @@ Modes:
 - `--find TITLE` — search across all menus, returns matches with paths
 - `--path "Menu > Submenu"` — return just that submenu
 - `--click TITLE` — trigger an item (activates the app). Presses the first enabled match, preferring an exact title; prints the clicked item's full path. When a title repeats across menus (`Clear Menu` under Apple › Recent Items and File › Open Recent), pass the full path as `find` returns it (`--click "File > Open Recent > Clear Menu"`) or scope with `--path "File > Open Recent" --click "Clear Menu"`
-- `--extras` — operate on the status-item bar (NSStatusItem / SwiftUI MenuBarExtra `.menu` style) instead of the main menu. Combine with any mode: no-arg lists the status items, `--click "Sync"` presses one to open its menu (read the opened menu with a follow-up `--extras` call). Each status item is listed with its screen position, for `click`/`move`; an icon with no label shows as `(no label)`. This is the fix for "peek can't see the menu bar status item" — it lives on a separate AX bar the tree/find don't cover. Clicking a `.window`-style extra opens a panel instead of a menu — inspect it with `find`/`tree` on the app, screenshot it via the panel flow under `peek capture`.
+- `--extras` — operate on the status-item bar (NSStatusItem / SwiftUI MenuBarExtra `.menu` style) instead of the main menu. Combine with any mode: no-arg lists the status items, `--click "Sync"` presses one to open its menu (read the opened menu with a follow-up `--extras` call). Each status item is listed with its screen position, or as hidden; an icon with no label shows as `(no label)`. This is the fix for "peek can't see the menu bar status item" — it lives on a separate AX bar the tree/find don't cover. Clicking a `.window`-style extra opens a panel instead of a menu — inspect it with `find`/`tree` on the app, screenshot it via the panel flow under `peek capture`.
+
+**Click a status item like a user.** `--extras --click` presses it through accessibility and leaves its app active, even after its panel closes, so keys meant for the previous app don't reach it. To test how the app really behaves, click its position instead, with no `--app`/`--pid` (a target would be activated first, and then refuse the point):
+
+```bash
+peek menu --app MyApp --extras --format json     # "visible": true, "frame": {"x": 890, "y": 4, "width": 24, "height": 24}
+peek click --x 902 --y 16                        # its centre
+peek key --key c --modifiers cmd --app MyApp --require-focus   # the panel has the keyboard; the app in front stays there
+```
+
+`"visible": false` (`(hidden)` in text) means the menu bar is full. Reveal the hidden ones with `peek menu --app MenuBarAgent --extras --click "Show Hidden Menu Bar Items"`, then read the position again.
 
 No-arg form dumps the full menu bar — avoid on large apps. Items hidden via `NSMenuItem.isHidden=true` (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via `peek key`. If `--extras` reports no status menu, the app's item uses a custom view with no accessibility — locate it visually and click its coordinates.
 
 ### `peek key` — send a key chord
 
-`--key NAME` is a single character (`'1'`, `'/'`) or a named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). `--modifiers cmd,shift,option,control,fn` (comma-separated). Always pass `--app`/`--pid`: it activates the app and sends nothing if another app stays in front. Without a target, keys go to whatever is in front (`sentTo` in the JSON result).
+`--key NAME` is a single character (`'1'`, `'/'`) or a named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). `--modifiers cmd,shift,option,control,fn` (comma-separated). Always pass `--app`/`--pid`: it activates the app and sends nothing if another app has the keyboard. Without a target, keys go to whatever has it (`sentTo` in the JSON result).
+
+`--require-focus` (also on `peek type`, and `"require_focus": true` on `type`/`key` steps of `peek run`) never activates anything: it sends only if the target already has the keyboard, else it exits 1 and names the app that does. Use it for a panel that takes keys while another app stays in front (launchers, clipboard managers), which activating its app would disturb.
 
 ```bash
 peek key --key s --modifiers cmd --app TextEdit       # ⌘S
@@ -110,7 +122,7 @@ peek key --key escape --app Calculator
 
 ### `peek type` — type literal text
 
-`--text "..."`. Always pass `--app`/`--pid`, as for `peek key`; typing also stops, saying how much was typed, if another app comes forward meanwhile. `--delay-ms N` per-character delay (default 5) — bump to 10-20 if a lazy text field drops or duplicates characters. Use `peek key` for chords / non-character keys.
+`--text "..."`. Always pass `--app`/`--pid`, as for `peek key`; typing also stops, saying how much was typed, if the app loses the keyboard meanwhile. `--delay-ms N` per-character delay (default 5) — bump to 10-20 if a lazy text field drops or duplicates characters. Use `peek key` for chords / non-character keys.
 
 ### `peek click` — click at screen coordinates
 
@@ -150,7 +162,7 @@ EOF
 - Steps that name an element wait for it (`timeout`, default 2s), so a `press` needs no `expect` before it.
 - `press`, `expect` (`absent: true` waits until none of the app's windows has it; background tabs and windows on another Space can't be read, and an app's last window closed but kept in memory fails the step as "window not fully read"), `click` and `scroll` (an element plus `dx`/`dy`, or `x`/`y`; scroll needs `delta_y` or `delta_x`), `type` (`text`), `key` (`key`, `modifiers`), `capture` (`output`).
 - Scroll the `ScrollArea`, not its content: the centre of long content is usually off screen.
-- `type` and `key` stop the run if the app can't be brought to the front, rather than type into another app.
+- `type` and `key` stop the run if the app can't be brought to the front or doesn't have the keyboard, rather than type into another app.
 - Each step shows the label that matched, and "first of N matches" when there were several: titles match as substrings ("Round 2" also matches "Round 20"), and two rows can share a label, so check it's the one you meant.
 - "never matched earlier in this run" on an `absent` step means the label may be misspelled.
 - No launch, menu or drag steps: run those separately.
