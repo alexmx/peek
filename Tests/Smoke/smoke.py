@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -160,6 +161,10 @@ def read_lines(path):
 
 def presses(log):
     return len([line for line in read_lines(log) if line.startswith("pressed")])
+
+
+def keys(log):
+    return [line[len("key "):] for line in read_lines(log) if line.startswith("key ")]
 
 
 def check(condition, message, report=None):
@@ -398,6 +403,42 @@ def an_unbundled_app_is_brought_forward(smoke):
     check(presses(log) == 1, "Count was pressed %d times" % presses(log))
 
 
+def keys_never_reach_another_app(smoke):
+    """An app that can't come forward (unbundled, so macOS refuses the request, and stopped, so
+    it can't bring itself forward): keys meant for it must not go to the app in front."""
+    behind, _ = smoke.launch(unbundled=True)
+    front, log = smoke.launch()
+    os.kill(behind, signal.SIGSTOP)
+    for command in (["key", "--key", "k"], ["type", "--text", "k"]):
+        sent = subprocess.run([smoke.peek, *command, "--pid", str(behind)], capture_output=True, text=True)
+        time.sleep(0.3)  # the app in front would handle a stray key after peek returns
+        check(keys(log) == [], "%s reached the app in front: %s" % (command[0], keys(log)))
+        check(sent.returncode == 1 and "'SmokeApp' (pid %d) is in front" % front in sent.stderr,
+              "%s: exit %d, %s" % (command[0], sent.returncode, sent.stderr.strip()))
+
+
+def key_and_type_name_the_receiver(smoke):
+    """With a target the keys reach it, and the CLI and MCP results say who received them."""
+    pid, log = smoke.launch()
+    sent = subprocess.run(
+        [smoke.peek, "key", "--key", "k", "--pid", str(pid), "--format", "json"], capture_output=True, text=True
+    )
+    check(sent.returncode == 0, "key failed: " + sent.stderr.strip())
+    results = [json.loads(sent.stdout)]
+    mcp = MCP(smoke.peek)
+    try:
+        mcp.send("tools/call", {"name": "peek_type", "arguments": {"pid": pid, "text": "t"}})
+        results.append(json.loads(mcp.receive()["result"]["content"][0]["text"]))
+    finally:
+        mcp.close()
+    check([r.get("sentTo", {}).get("pid") for r in results] == [pid, pid], "wrong receiver", results)
+    for _ in range(10):  # the app handles the keys after peek returns
+        if len(keys(log)) == 2:
+            break
+        time.sleep(0.1)
+    check(keys(log) == ["k", "t"], "the app got %s" % keys(log))
+
+
 def an_alert_on_a_sheet_is_reached(smoke):
     """An alert on a sheet, as an edit sheet confirms a removal. macOS 27 draws it in an
     on-screen window accessibility can't reach, in front of the app's other windows: `--pid`
@@ -452,6 +493,8 @@ SCENARIOS = [
     a_bad_step_runs_nothing,
     two_targets_are_rejected,
     an_unbundled_app_is_brought_forward,
+    keys_never_reach_another_app,
+    key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,

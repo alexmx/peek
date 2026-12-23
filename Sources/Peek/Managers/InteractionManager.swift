@@ -139,6 +139,13 @@ enum InteractionManager {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
     }
 
+    /// The app in front, which keystrokes go to unless another app's floating panel (such as
+    /// Spotlight) holds the keyboard. Asking accessibility for the focused app would cover
+    /// that, but it fails with some apps in front.
+    static func frontmostApp() -> ElementOwner? {
+        NSWorkspace.shared.frontmostApplication.map { ElementOwner(pid: $0.processIdentifier) }
+    }
+
     /// True if `windowID` is the front-most window *within its own CG window layer*.
     ///
     /// Normal app windows live at layer 0, so for them this reads as "is our window the

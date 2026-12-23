@@ -4,8 +4,8 @@ import AppKit
 // menus, so a keystroke that reaches it by mistake can't close or quit anything.
 //
 // Usage: SmokeApp <log file>. The log gets "pid <n>" at launch, "pressed <n>" per press of
-// Count and "removed" when the sheet's alert is confirmed, so the script can tell what
-// actually happened.
+// Count, "removed" when the sheet's alert is confirmed and "key <characters>" per key pressed,
+// so the script can tell what actually happened.
 
 @MainActor
 final class SmokeApp: NSObject, NSApplicationDelegate {
@@ -61,6 +61,11 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         }
         for view in [status, field, scroll] {
             window.contentView?.addSubview(view)
+        }
+
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.write("key \(event.characters ?? "")") }
+            return event
         }
 
         write("pid \(ProcessInfo.processInfo.processIdentifier)")

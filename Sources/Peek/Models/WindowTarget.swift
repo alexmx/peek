@@ -23,8 +23,13 @@ struct WindowTarget: ParsableArguments {
     }
 
     /// Bring the target to the foreground for input commands. See the static version.
-    func activate(strict: Bool = true) async throws {
-        try await Self.activate(windowID: windowID, app: app, pid: pid, strict: strict)
+    func activate() async throws {
+        try await Self.activate(windowID: windowID, app: app, pid: pid)
+    }
+
+    /// Bring the target to the foreground for keystrokes. See the static version.
+    func activateForKeys() async throws -> ElementOwner? {
+        try await Self.activateForKeys(windowID: windowID, app: app, pid: pid)
     }
 
     /// Activate the target, then verify each point lands on it. See the static version.
@@ -37,24 +42,38 @@ struct WindowTarget: ParsableArguments {
     /// top. App/pid alone only activates the app, without policing which of its windows is
     /// on top — a transient popover (search popup, autocomplete) above the main window would
     /// otherwise falsely fail the topmost check.
-    ///
-    /// `strict: false` makes a failed activation non-fatal. HID keystroke events
-    /// (`type`/`key`) post to the OS-frontmost app whether or not peek could *confirm* the
-    /// raise, so a strict gate would abort input that would have worked — e.g. a focused
-    /// panel field where activation confirmation stalls. Resolution and permission errors
-    /// still throw; only `activationFailed` is swallowed. Coordinate gestures stay strict.
-    static func activate(windowID: UInt32?, app: String?, pid: pid_t?, strict: Bool = true) async throws {
-        guard windowID != nil || app != nil || pid != nil else { return }
-        do {
-            if windowID != nil {
-                let resolved = try await resolve(windowID: windowID, app: app, pid: pid)
-                _ = try await InteractionManager.activate(pid: resolved.pid, windowID: resolved.windowID)
-            } else {
-                _ = try await InteractionManager.activateApp(pid: resolvePID(windowID: nil, app: app, pid: pid))
-            }
-        } catch PeekError.activationFailed where !strict {
-            // Best-effort: proceed to post events to the frontmost app anyway.
+    @discardableResult
+    static func activate(windowID: UInt32?, app: String?, pid: pid_t?) async throws -> InteractionManager
+        .ActivateResult? {
+        guard windowID != nil || app != nil || pid != nil else { return nil }
+        if windowID != nil {
+            let resolved = try await resolve(windowID: windowID, app: app, pid: pid)
+            return try await InteractionManager.activate(pid: resolved.pid, windowID: resolved.windowID)
         }
+        return try await InteractionManager.activateApp(pid: resolvePID(windowID: nil, app: app, pid: pid))
+    }
+
+    /// For keystrokes (`type`/`key`), which go to whatever app is in front: activate the
+    /// target, then throw `keysOffTarget` unless its app is the one in front. A failed
+    /// activation alone isn't fatal: the app can be in front while the order of its windows
+    /// can't be confirmed, e.g. with a focused panel. Returns the app in front, which gets the
+    /// keys, with or without a target.
+    static func activateForKeys(windowID: UInt32?, app: String?, pid: pid_t?) async throws -> ElementOwner? {
+        let target: (pid: pid_t, name: String)?
+        do {
+            target = try await activate(windowID: windowID, app: app, pid: pid).map { ($0.pid, $0.app) }
+        } catch PeekError.activationFailed(let pid, let name) {
+            target = (pid, name)
+        }
+        let front = InteractionManager.frontmostApp()
+        try checkKeysReach(target, front: front)
+        return front
+    }
+
+    /// The rule behind `activateForKeys`. Without a target, any app may get the keys.
+    static func checkKeysReach(_ target: (pid: pid_t, name: String)?, front: ElementOwner?) throws {
+        guard let target, front?.pid != target.pid else { return }
+        throw PeekError.keysOffTarget(target: target.name, targetPID: target.pid, front: front)
     }
 
     /// For coordinate gestures (click/drag/scroll): activate the target, then verify each

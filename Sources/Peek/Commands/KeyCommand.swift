@@ -34,15 +34,15 @@ struct KeyCommand: AsyncParsableCommand {
             throw PeekError.invalidArgument(name: "key", value: key, valid: KeyMapping.allKeyNames)
         }
 
-        try await target.activate(strict: false)
+        let front = try await target.activateForKeys()
 
         await InteractionManager.sendKey(keyCode: code, flags: flags)
 
-        let result = KeyResult(key: key, modifiers: tokens, keyCode: Int(code))
+        let result = KeyResult(key: key, modifiers: tokens, keyCode: Int(code), sentTo: front)
 
         try emit(result, as: format) {
             let modText = tokens.isEmpty ? "" : tokens.joined(separator: "+") + "+"
-            print("Sent \(modText)\(key) (keyCode \(code))")
+            print("Sent \(modText)\(key) (keyCode \(code)) to \(front?.label ?? "no app in front")")
         }
     }
 }

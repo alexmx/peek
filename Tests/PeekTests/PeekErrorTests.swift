@@ -255,6 +255,7 @@ struct PeekErrorTests {
             .captureFailed,
             .encodingFailed,
             .activationFailed(123, "TestApp"),
+            .keysOffTarget(target: "TestApp", targetPID: 123, front: nil),
             .unsupportedAction("AXShowMenu", supported: ["AXPress"]),
             .timeout("peek_tree", 20),
             .windowHidden(99),

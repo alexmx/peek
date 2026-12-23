@@ -66,9 +66,14 @@ enum PeekTools {
     }
 
     /// Activate the target before posting input. See `WindowTarget.activate`.
-    private static func activateTarget(windowID: Int?, app: String?, pid: Int?, strict: Bool = true) async throws {
-        try await WindowTarget.activate(
-            windowID: windowID.map { UInt32($0) }, app: app, pid: pid.map { pid_t($0) }, strict: strict
+    private static func activateTarget(windowID: Int?, app: String?, pid: Int?) async throws {
+        try await WindowTarget.activate(windowID: windowID.map { UInt32($0) }, app: app, pid: pid.map { pid_t($0) })
+    }
+
+    /// Activate the target before sending keys. See `WindowTarget.activateForKeys`.
+    private static func activateForKeys(windowID: Int?, app: String?, pid: Int?) async throws -> ElementOwner? {
+        try await WindowTarget.activateForKeys(
+            windowID: windowID.map { UInt32($0) }, app: app, pid: pid.map { pid_t($0) }
         )
     }
 
@@ -650,26 +655,26 @@ enum PeekTools {
 
     static let type = MCPTool(
         name: "peek_type",
-        description: "Type literal text via keyboard events. Prefer one peek_type over many peek_action Press calls for character/digit sequences. For modifier chords (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys), use peek_key. Focus a specific text field first via peek_click/peek_action when needed. Pass app/pid/window_id to auto-activate. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
+        description: "Type literal text via keyboard events. Prefer one peek_type over many peek_action Press calls for character/digit sequences. For modifier chords (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys), use peek_key. Focus a specific text field first via peek_click/peek_action when needed. Always pass app/pid/window_id: it auto-activates the target and sends nothing if another app stays in front; without one, keys go to whatever is in front. sentTo in the result names the app that was in front. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
     ) { (args: TypeArgs) in
         let delayMs = UInt32(max(0, args.delay_ms ?? 5))
-        try await activateTarget(windowID: args.window_id, app: args.app, pid: args.pid, strict: false)
+        let front = try await activateForKeys(windowID: args.window_id, app: args.app, pid: args.pid)
         await InteractionManager.type(text: args.text, delayMs: delayMs)
-        return try json(TypeResult(characters: args.text.count))
+        return try json(TypeResult(characters: args.text.count, sentTo: front))
     }
 
     static let key = MCPTool(
         name: "peek_key",
-        description: "Send a single key chord — routes by virtual key code so it triggers app shortcuts (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys). Key is a single character or named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). Modifiers: any of cmd, shift, option, control, fn. Pass app/pid/window_id to auto-activate. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
+        description: "Send a single key chord — routes by virtual key code so it triggers app shortcuts (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys). Key is a single character or named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). Modifiers: any of cmd, shift, option, control, fn. Always pass app/pid/window_id: it auto-activates the target and sends nothing if another app stays in front; without one, keys go to whatever is in front. sentTo in the result names the app that was in front. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
     ) { (args: KeyArgs) in
         let mods = KeyMapping.modifierTokens(args.modifiers ?? [])
         let flags = try KeyMapping.parseModifiers(mods)
         guard let code = KeyMapping.keyCode(named: args.key) else {
             throw PeekError.invalidArgument(name: "key", value: args.key, valid: KeyMapping.allKeyNames)
         }
-        try await activateTarget(windowID: args.window_id, app: args.app, pid: args.pid, strict: false)
+        let front = try await activateForKeys(windowID: args.window_id, app: args.app, pid: args.pid)
         await InteractionManager.sendKey(keyCode: code, flags: flags)
-        return try json(KeyResult(key: args.key, modifiers: mods, keyCode: Int(code)))
+        return try json(KeyResult(key: args.key, modifiers: mods, keyCode: Int(code), sentTo: front))
     }
 
     static let action = MCPTool(

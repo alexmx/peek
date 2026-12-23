@@ -43,12 +43,16 @@ struct ScrollResult: Encodable {
 
 struct TypeResult: Encodable {
     let characters: Int
+    /// The app that was in front, so the one the text went to.
+    let sentTo: ElementOwner?
 }
 
 struct KeyResult: Encodable {
     let key: String
     let modifiers: [String]
     let keyCode: Int
+    /// The app that was in front, so the one the key went to.
+    let sentTo: ElementOwner?
 }
 
 struct ElementOwner: Encodable, Equatable {
@@ -63,5 +67,10 @@ extension ElementOwner {
     init(pid: pid_t) {
         let app = NSRunningApplication(processIdentifier: pid)
         self.init(pid: pid, app: app?.localizedName, bundleID: app?.bundleIdentifier)
+    }
+
+    /// "'Notes' (pid 123)", for messages.
+    var label: String {
+        app.map { "'\($0)' (pid \(pid))" } ?? "pid \(pid)"
     }
 }
