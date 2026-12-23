@@ -50,7 +50,7 @@ final class AXReader {
 
     /// Run `body`, which reads `element` and gets the patience to have with its app. Returns
     /// `fallback` if the element, or another process owning it, doesn't answer; throws
-    /// `appNotResponding` if the target doesn't, and `timeout` past the deadline.
+    /// `appNotResponding` or `appQuit` if the target doesn't, and `timeout` past the deadline.
     func read<T>(
         _ element: AXUIElement,
         otherwise fallback: @autoclosure () -> T,
@@ -61,7 +61,8 @@ final class AXReader {
         if let owner, silentProcesses.contains(owner) { return fallback() } // Counted when it fell silent.
         do {
             return try body(owner == target ? AXBridge.defaultPatience : 0)
-        } catch PeekError.appNotResponding(let pid, _) where pid != target {
+        } catch PeekError.appNotResponding(let pid, _) where pid != target,
+           PeekError.appQuit(let pid) where pid != target {
             silentProcesses.insert(pid)
             skippedAny = true
             return fallback()

@@ -149,7 +149,8 @@ enum AXBridge {
     /// Run `read`, which reads an element owned by `pid`, and return its result. If it goes
     /// unanswered, wait for the app to answer again and repeat it once. Throws
     /// `appNotResponding` if the app stays silent for `patience` seconds, or
-    /// `elementNotResponding` if it answers but this read still doesn't.
+    /// `elementNotResponding` if it answers but this read still doesn't. An app that quits
+    /// meanwhile goes unanswered too: throws `appQuit` as soon as its process is gone.
     static func answer(
         from pid: pid_t?,
         patience: TimeInterval = defaultPatience,
@@ -159,7 +160,9 @@ enum AXBridge {
         let silence = AXDeadline(limit: patience)
         let first = read()
         guard first == .cannotComplete, let pid else { return first }
+        if hasExited(pid) { throw PeekError.appQuit(pid) }
         while !isResponding(pid) {
+            if hasExited(pid) { throw PeekError.appQuit(pid) }
             if silence.hasPassed {
                 let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "Unknown"
                 throw PeekError.appNotResponding(pid, name)
@@ -167,8 +170,16 @@ enum AXBridge {
             Delay.blockingMilliseconds(100)
         }
         let second = read()
-        if second == .cannotComplete { throw PeekError.elementNotResponding }
+        if second == .cannotComplete {
+            throw hasExited(pid) ? PeekError.appQuit(pid) : PeekError.elementNotResponding
+        }
         return second
+    }
+
+    /// Whether no process has this ID any more. Asks the kernel rather than NSWorkspace, which
+    /// doesn't know every process that owns elements.
+    private static func hasExited(_ pid: pid_t) -> Bool {
+        kill(pid, 0) == -1 && errno == ESRCH
     }
 
     static func prewarm(pid: pid_t) {

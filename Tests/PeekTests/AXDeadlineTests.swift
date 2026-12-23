@@ -129,6 +129,18 @@ struct AXDeadlineTests {
         #expect(probes.isEmpty)
     }
 
+    /// Reported as quit, at once: waiting for it to answer again would be pointless.
+    @Test
+    func unansweredReadInAnAppThatQuitSaysSo() throws {
+        let process = try Process.run(URL(filePath: "/usr/bin/true"), arguments: [])
+        process.waitUntilExit()
+        let pid = process.processIdentifier
+        let error = peekError {
+            _ = try AXBridge.answer(from: pid, patience: 0.2, isResponding: { _ in false }, { .cannotComplete })
+        }
+        #expect(error?.errorDescription == PeekError.appQuit(pid).errorDescription)
+    }
+
     @Test
     func readThatStaysUnansweredInARespondingAppBlamesTheElement() {
         #expect(isElementNotResponding(peekError {
@@ -146,6 +158,16 @@ struct AXDeadlineTests {
         #expect(isNotResponding(peekError {
             _ = try AXReader(target: 1).read(helper, otherwise: "unknown") { _ in throw notResponding }
         }))
+    }
+
+    @Test
+    func readerSkipsAnotherProcessThatQuitButNotTheTarget() throws {
+        let reader = AXReader(target: 2)
+        #expect(try reader.read(helper, otherwise: "unknown") { _ in throw PeekError.appQuit(1) } == "unknown")
+        #expect(reader.skippedAny)
+        #expect(throws: PeekError.self) {
+            try AXReader(target: 1).read(helper, otherwise: "unknown") { _ in throw PeekError.appQuit(1) }
+        }
     }
 
     /// One frozen status-bar app must not stop a walk through MenuBarAgent, nor cost a wait
