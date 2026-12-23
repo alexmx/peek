@@ -53,6 +53,7 @@ struct MenuCommand: AsyncParsableCommand {
                     var line = item.title
                     if !item.enabled { line += "  (disabled)" }
                     if let shortcut = item.shortcut { line += "  \(shortcut)" }
+                    if let frame = item.frame { line += "  \(frame.text)" }
                     if let path = item.path { line += "  [\(path)]" }
                     print(line)
                 }

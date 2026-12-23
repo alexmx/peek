@@ -24,6 +24,36 @@ struct MenuBarManagerTests {
         #expect(MenuBarManager.pathSegments("Clear Menu") == ["Clear Menu"])
     }
 
+    // MARK: - reportedFrame() Tests
+
+    private func node(_ role: String, _ frame: CGRect?) -> AXNode {
+        AXNode(
+            role: role,
+            title: "Item",
+            value: nil,
+            description: nil,
+            enabled: true,
+            frame: frame.map { AXNode.FrameInfo($0) },
+            children: []
+        )
+    }
+
+    @Test
+    func onlyStatusItemsReportTheirFrame() {
+        let rect = CGRect(x: 900, y: 0, width: 30, height: 24)
+        for role in ["MenuBarItem", "Button"] {
+            #expect(MenuBarManager.reportedFrame(of: node(role, rect), extras: true) == AXNode.FrameInfo(rect))
+            #expect(MenuBarManager.reportedFrame(of: node(role, rect), extras: false) == nil)
+        }
+        #expect(MenuBarManager.reportedFrame(of: node("MenuItem", rect), extras: true) == nil)
+    }
+
+    @Test
+    func aStatusItemWithoutASizeReportsNoFrame() {
+        #expect(MenuBarManager.reportedFrame(of: node("Button", .zero), extras: true) == nil)
+        #expect(MenuBarManager.reportedFrame(of: node("Button", nil), extras: true) == nil)
+    }
+
     // MARK: - isMenuEntry() Tests
 
     @Test

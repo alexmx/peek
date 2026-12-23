@@ -16,7 +16,7 @@ enum MenuBarManager {
         let reader = AXReader(target: pid)
         return try MenuNode(
             title: "", role: "MenuBar", enabled: true, shortcut: nil,
-            children: items.map { try buildMenuNode(from: $0, depth: 1, reader: reader) }
+            children: items.map { try buildMenuNode(from: $0, depth: 1, extras: extras, reader: reader) }
         )
     }
 
@@ -32,7 +32,7 @@ enum MenuBarManager {
         guard let element = try findElementByPath(among: items, segments: segments, depth: 0, reader: reader) else {
             throw PeekError.menuItemNotFound(path)
         }
-        return try buildMenuNode(from: element, reader: reader)
+        return try buildMenuNode(from: element, extras: extras, reader: reader)
     }
 
     /// Split a menu path ("File > Open Recent") into trimmed, non-empty segments.
@@ -69,7 +69,18 @@ enum MenuBarManager {
     /// so do the items themselves (pressing one opens its menu): `MenuBarItem`s, or
     /// `Button`s for the items macOS 27's MenuBarAgent hosts and its own overflow control.
     static func isMenuEntry(role: String, extras: Bool) -> Bool {
-        role == "MenuItem" || (extras && (role == "MenuBarItem" || role == "Button"))
+        role == "MenuItem" || isStatusItem(role: role, extras: extras)
+    }
+
+    private static func isStatusItem(role: String, extras: Bool) -> Bool {
+        extras && (role == "MenuBarItem" || role == "Button")
+    }
+
+    /// The position to report for a menu element: a status item's, if it has a size.
+    static func reportedFrame(of node: AXNode, extras: Bool) -> AXNode.FrameInfo? {
+        guard isStatusItem(role: node.role, extras: extras), let frame = node.frame,
+              frame.width > 0, frame.height > 0 else { return nil }
+        return frame
     }
 
     static func searchMenuElements(
@@ -94,6 +105,7 @@ enum MenuBarManager {
                 role: node.role,
                 enabled: node.enabled ?? true,
                 shortcut: shortcut,
+                frame: reportedFrame(of: node, extras: extras),
                 children: []
             )
             results.append(menuNode.withPath(currentPath.joined(separator: " > ")))
@@ -240,7 +252,7 @@ enum MenuBarManager {
     }
 
     static func buildMenuNode(
-        from element: AXUIElement, depth: Int = 0, reader: AXReader
+        from element: AXUIElement, depth: Int = 0, extras: Bool = false, reader: AXReader
     ) throws -> MenuNode {
         guard depth < maxDepth else {
             return MenuNode(title: "", role: "unknown", enabled: false, shortcut: nil, children: [])
@@ -250,7 +262,7 @@ enum MenuBarManager {
         let shortcut = try reader.menuShortcut(of: element)
 
         let childNodes = try reader.children(of: element).map {
-            try buildMenuNode(from: $0, depth: depth + 1, reader: reader)
+            try buildMenuNode(from: $0, depth: depth + 1, extras: extras, reader: reader)
         }
 
         return MenuNode(
@@ -258,6 +270,7 @@ enum MenuBarManager {
             role: node.role,
             enabled: node.enabled ?? true,
             shortcut: shortcut,
+            frame: reportedFrame(of: node, extras: extras),
             children: childNodes
         )
     }

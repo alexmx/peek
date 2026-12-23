@@ -77,7 +77,7 @@ struct AXNode: Encodable, Equatable {
         if let d = description, !d.isEmpty { line += "  desc=\"\(d)\"" }
         if enabled == false { line += "  (disabled)" }
         if let f = frame {
-            line += "  (\(f.x), \(f.y)) \(f.width)x\(f.height)"
+            line += "  \(f.text)"
         }
         return line
     }
@@ -118,6 +118,11 @@ struct AXNode: Encodable, Equatable {
 }
 
 extension AXNode.FrameInfo {
+    /// `(x, y) WxH`, for text output.
+    var text: String {
+        "(\(x), \(y)) \(width)x\(height)"
+    }
+
     /// Integer frame from a CGRect (each component truncated toward zero).
     init(_ rect: CGRect) {
         self.init(
