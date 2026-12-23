@@ -59,8 +59,7 @@ struct ScrollCommand: AsyncParsableCommand {
     func run() async throws {
         try await target.activateAndGuard([(x, y)])
 
-        let mode: InteractionManager.ScrollMode = drag.map { $0 ? .drag : .wheel }
-            ?? InteractionManager.defaultScrollMode(x: x, y: y)
+        let mode = await InteractionManager.scrollMode(drag: drag, x: x, y: y)
         await InteractionManager.scroll(
             x: x, y: y,
             deltaX: Int32(clamping: deltaX), deltaY: Int32(clamping: deltaY),

@@ -652,8 +652,7 @@ enum PeekTools {
         try await activateAndGuard([(args.x, args.y)], windowID: args.window_id, app: args.app, pid: args.pid)
         let dx = Int32(clamping: args.delta_x ?? 0)
         let dy = Int32(clamping: args.delta_y)
-        let mode: InteractionManager.ScrollMode = args.drag.map { $0 ? .drag : .wheel }
-            ?? InteractionManager.defaultScrollMode(x: args.x, y: args.y)
+        let mode = await InteractionManager.scrollMode(drag: args.drag, x: args.x, y: args.y)
         await InteractionManager.scroll(
             x: args.x, y: args.y,
             deltaX: dx, deltaY: dy,

@@ -522,6 +522,34 @@ def require_focus_sends_only_to_the_keyboards_owner(smoke):
     check(peek("key", "--key", "e", "--require-focus", "--pid", str(front)).returncode == 0, "SmokeApp lost its place")
 
 
+def clicks_see_a_floating_panel(smoke):
+    """A panel floats above the normal windows. A click meant for it must reach it, and one
+    meant for the app behind it must be refused rather than land in the panel."""
+    panel, panel_log = smoke.launch_panel()
+    behind, _ = smoke.launch()
+    window = open_panel(panel, panel_log)
+    listing = subprocess.run([smoke.peek, "apps", "--app", "PanelApp", "--include-panels", "--format", "json"],
+                             capture_output=True, text=True, check=True)
+    frame = [w["frame"] for app in json.loads(listing.stdout) if app["pid"] == panel
+             for w in app["windows"] if str(w["windowID"]) == window][0]
+    # A part of the panel with SmokeApp's window behind it.
+    point = ["--x", str(frame["x"] + 60), "--y", str(frame["y"] + frame["height"] - 15)]
+    clicks = lambda: read_lines(panel_log).count("click")
+
+    refused = subprocess.run([smoke.peek, "click", "--pid", str(behind), *point], capture_output=True, text=True)
+    time.sleep(0.3)  # the panel would handle a stray click after peek returns
+    check(clicks() == 0, "a click meant for SmokeApp landed in the panel")
+    check(refused.returncode == 1 and "is over 'PanelApp'" in refused.stderr, "not refused: " + refused.stderr.strip())
+
+    clicked = subprocess.run([smoke.peek, "click", window, *point], capture_output=True, text=True)
+    check(clicked.returncode == 0, "refused on the panel: " + clicked.stderr.strip())
+    for _ in range(10):  # the app handles the click after peek returns
+        if clicks():
+            break
+        time.sleep(0.1)
+    check(clicks() == 1, "the panel got %d clicks" % clicks())
+
+
 def hidden_status_items_say_so(smoke):
     """More icons than fit: macOS gives the hidden ones a position that isn't theirs."""
     pid, _ = smoke.launch_panel(items=40)
@@ -618,6 +646,7 @@ SCENARIOS = [
     typing_stops_when_another_app_comes_forward,
     an_mcp_server_notices_another_app_in_front,
     require_focus_sends_only_to_the_keyboards_owner,
+    clicks_see_a_floating_panel,
     hidden_status_items_say_so,
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,

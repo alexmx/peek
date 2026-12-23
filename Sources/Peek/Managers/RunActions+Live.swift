@@ -53,7 +53,7 @@ extension RunActions {
                 try await WindowTarget.activateAndGuard([(x, y)], windowID: windowID, app: nil, pid: pid)
                 await InteractionManager.scroll(
                     x: x, y: y, deltaX: Int32(clamping: deltaX), deltaY: Int32(clamping: deltaY),
-                    mode: InteractionManager.defaultScrollMode(x: x, y: y)
+                    mode: InteractionManager.scrollMode(x: x, y: y)
                 )
             },
             type: { text, requireFocus in

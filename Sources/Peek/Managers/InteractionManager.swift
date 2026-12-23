@@ -210,9 +210,16 @@ enum InteractionManager {
 
     // MARK: - Coordinate targeting
 
-    /// On-screen, normal-layer (user) windows ordered front-to-back, with screen bounds.
-    private static func onScreenWindowsFrontToBack() -> [WindowRecord] {
-        WindowManager.windowRecords([.optionOnScreenOnly, .excludeDesktopElements]).filter { $0.layer == 0 }
+    /// The window a click at `point` would go to, whatever its layer: a floating panel, not the
+    /// window under it, but not an overlay that lets clicks through, like the Dock's
+    /// full-screen window. Nil when there is none that CGWindowList knows.
+    @MainActor
+    private static func windowReceivingClick(at point: CGPoint) -> WindowRecord? {
+        _ = NSApplication.shared // Without it, windowNumber(at:) finds nothing.
+        // AppKit measures up from the bottom of the main display.
+        let flipped = NSPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y)
+        let number = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
+        return WindowManager.windowRecords([.optionOnScreenOnly]).first { Int($0.windowID) == number }
     }
 
     private static func appName(of pid: pid_t) -> String {
@@ -233,22 +240,22 @@ enum InteractionManager {
 
     private static func ensurePointOnTarget(x: Int, y: Int, pid: pid_t, windowID: CGWindowID?) async throws {
         let point = CGPoint(x: Double(x), y: Double(y))
-        func onTarget() -> Bool {
-            guard let top = onScreenWindowsFrontToBack().first(where: { $0.bounds.contains(point) })
-            else { return false }
-            return top.pid == pid && (windowID == nil || top.windowID == windowID)
+        func isTarget(_ window: WindowRecord) -> Bool {
+            window.pid == pid && (windowID == nil || window.windowID == windowID)
         }
-        if onTarget() { return }
+        if let top = await windowReceivingClick(at: point), isTarget(top) { return }
         // Self-heal: a target window is under the point but occluded — raise it.
-        if let tw = onScreenWindowsFrontToBack().first(where: {
-            $0.bounds.contains(point) && $0.pid == pid && (windowID == nil || $0.windowID == windowID)
-        }), let element = try AXBridge.window(pid: pid, windowID: tw.windowID) {
+        let occluded = WindowManager.windowRecords([.optionOnScreenOnly, .excludeDesktopElements])
+            .filter { $0.bounds.contains(point) && isTarget($0) }
+        for window in occluded {
+            guard let element = try AXBridge.window(pid: pid, windowID: window.windowID) else { continue }
             AXBridge.raise(element)
             try await Delay.milliseconds(120) // let the window-server reorder
-            if onTarget() { return }
+            break
         }
-        let actual = onScreenWindowsFrontToBack().first(where: { $0.bounds.contains(point) })
-            .map { appName(of: $0.pid) } ?? "no window"
+        let top = await windowReceivingClick(at: point)
+        if let top, isTarget(top) { return }
+        let actual = top.map { appName(of: $0.pid) } ?? "no window"
         throw PeekError.coordinateOffTarget(x: x, y: y, target: appName(of: pid), actual: actual)
     }
 
@@ -472,11 +479,11 @@ enum InteractionManager {
         case wheel, drag
     }
 
-    /// Scroll mode to use when the caller didn't pick one: `.drag` when the topmost
-    /// window under the point belongs to a touch host, `.wheel` otherwise.
-    static func defaultScrollMode(x: Int, y: Int) -> ScrollMode {
-        let point = CGPoint(x: Double(x), y: Double(y))
-        let top = onScreenWindowsFrontToBack().first(where: { $0.bounds.contains(point) })
+    /// The mode the caller picked with `drag`; without one, `.drag` when the window under
+    /// the point belongs to a touch host, `.wheel` otherwise.
+    static func scrollMode(drag: Bool? = nil, x: Int, y: Int) async -> ScrollMode {
+        if let drag { return drag ? .drag : .wheel }
+        let top = await windowReceivingClick(at: CGPoint(x: Double(x), y: Double(y)))
         return scrollMode(
             forBundleID: top
                 .flatMap { AppManager.application(pid: $0.pid)?.bundleIdentifier }

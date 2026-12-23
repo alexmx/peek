@@ -5,7 +5,7 @@ import AppKit
 //
 // Usage: PanelApp <log file> [number of status items]. SIGUSR1 opens the panel, SIGUSR2 closes
 // it, and so does clicking a status item. The log gets "pid <n>" at launch, "window <id>" when
-// the panel opens and "key <characters>" per key pressed.
+// the panel opens, "key <characters>" per key pressed and "click" per click in the panel.
 
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool {
@@ -33,7 +33,7 @@ final class PanelApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         panel = KeyPanel(
-            contentRect: NSRect(x: 700, y: 300, width: 300, height: 120),
+            contentRect: NSRect(x: 380, y: 400, width: 300, height: 120), // Partly over SmokeApp's window.
             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false
         )
         panel.title = "Panel"
@@ -54,6 +54,12 @@ final class PanelApp: NSObject, NSApplicationDelegate {
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.write("key \(event.characters ?? "")") }
+            return event
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                if let self, event.window === self.panel { self.write("click") }
+            }
             return event
         }
         onSignal(SIGUSR1) { $0.open() }
