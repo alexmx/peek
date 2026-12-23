@@ -21,8 +21,8 @@ struct RunActions {
     var findInAnyWindow: (ElementFilter, AXDeadline) async throws -> AXNode?
     var click: (_ x: Int, _ y: Int, RunStep.Click) async throws -> Void
     var scroll: (_ x: Int, _ y: Int, _ deltaX: Int, _ deltaY: Int) async throws -> Void
-    var type: (String) async throws -> Void
-    var key: (CGKeyCode, CGEventFlags) async throws -> Void
+    var type: (_ text: String, _ requireFocus: Bool) async throws -> Void
+    var key: (CGKeyCode, CGEventFlags, _ requireFocus: Bool) async throws -> Void
     /// Save a screenshot of the front window to `output`, or to a file named after `label`.
     var capture: (_ output: String?, _ label: String) async throws -> String
     /// Let the app show the effect of a step, and forget what was known about its windows.
@@ -155,11 +155,11 @@ enum StepRunner {
             let target = try await point(of: spot)
             try await actions.scroll(target.x, target.y, deltaX, deltaY)
             return Outcome(detail: target.detail)
-        case let .type(text):
-            try await actions.type(text)
+        case let .type(text, requireFocus):
+            try await actions.type(text, requireFocus)
             return Outcome(detail: "\(text.count) character(s)")
-        case let .key(name, code, flags):
-            try await actions.key(code, flags)
+        case let .key(name, code, flags, requireFocus):
+            try await actions.key(code, flags, requireFocus)
             return Outcome(detail: name)
         case let .capture(output):
             return try await Outcome(capture: actions.capture(output, "step\(number)"))

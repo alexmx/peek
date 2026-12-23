@@ -28,10 +28,13 @@ extension RunActions {
             }
         }
 
-        // Stricter than the `type` and `key` commands, which only need the app in front: a run
-        // stops unless its window is too.
-        func bringToFront() async throws {
-            try await WindowTarget.activate(windowID: windowID, app: nil, pid: pid)
+        // Stricter than the `type` and `key` commands, which only need the app to have the keyboard: a run
+        // stops unless its window is in front too.
+        func prepareForKeys(requireFocus: Bool) async throws -> ElementOwner? {
+            if !requireFocus { try await WindowTarget.activate(windowID: windowID, app: nil, pid: pid) }
+            return try await WindowTarget.prepareForKeys(
+                windowID: windowID, app: nil, pid: pid, requireFocus: requireFocus
+            ).target
         }
 
         return RunActions(
@@ -53,12 +56,12 @@ extension RunActions {
                     mode: InteractionManager.defaultScrollMode(x: x, y: y)
                 )
             },
-            type: { text in
-                try await bringToFront()
-                try await InteractionManager.type(text: text, into: ElementOwner(pid: pid))
+            type: { text, requireFocus in
+                let target = try await prepareForKeys(requireFocus: requireFocus)
+                try await InteractionManager.type(text: text, into: target)
             },
-            key: { code, flags in
-                try await bringToFront()
+            key: { code, flags, requireFocus in
+                _ = try await prepareForKeys(requireFocus: requireFocus)
                 await InteractionManager.sendKey(keyCode: code, flags: flags)
             },
             capture: { output, label in

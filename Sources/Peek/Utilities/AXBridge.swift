@@ -133,6 +133,24 @@ enum AXBridge {
         return element
     }
 
+    /// Whether `element` is what's on screen at the centre of `frame`, itself or through
+    /// something inside it. False when it's hidden or covered. Nil when the hit-test only finds
+    /// a window of the element's own process: some elements on screen can't be hit (macOS's own
+    /// pill-shaped status item), so it may be there or not.
+    static func isOnTop(_ element: AXUIElement, in frame: CGRect) -> Bool? {
+        guard let hit = elementAtSystemWide(x: frame.midX, y: frame.midY) else { return false }
+        var candidate: AXUIElement? = hit
+        for _ in 0..<maxHitAncestors {
+            guard let current = candidate else { break }
+            if CFEqual(current, element) { return true }
+            candidate = parent(of: current)
+        }
+        return role(of: hit) == "Window" && pid(of: hit) == pid(of: element) ? nil : false
+    }
+
+    /// How far inside an element a hit-test may land, e.g. on the image in a status item.
+    private static let maxHitAncestors = 6
+
     /// Whether an app answers accessibility requests. False for one that is frozen or too
     /// busy to reply (after the ~1.5s the system waits), or that has no accessibility support.
     static func isResponding(pid: pid_t) -> Bool {
@@ -269,6 +287,11 @@ enum AXBridge {
             return nil
         }
         return Set(ids.compactMap(\.self))
+    }
+
+    /// The window an app sends its keys to, while it has the keyboard. Can be a sheet.
+    static func focusedWindowID(pid: pid_t) throws -> CGWindowID? {
+        try elementAttribute(kAXFocusedWindowAttribute, of: application(pid: pid)).flatMap(cgWindowID)
     }
 
     private static func cgWindowID(of element: AXUIElement) -> CGWindowID? {

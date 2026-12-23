@@ -43,7 +43,7 @@ struct ScrollResult: Encodable {
 
 struct TypeResult: Encodable {
     let characters: Int
-    /// The app that was in front; see `InteractionManager.frontmostApp`.
+    /// The app that had the keyboard; see `KeyboardFocus.receiver`.
     let sentTo: ElementOwner?
 }
 
@@ -51,7 +51,7 @@ struct KeyResult: Encodable {
     let key: String
     let modifiers: [String]
     let keyCode: Int
-    /// The app that was in front; see `InteractionManager.frontmostApp`.
+    /// The app that had the keyboard; see `KeyboardFocus.receiver`.
     let sentTo: ElementOwner?
 }
 

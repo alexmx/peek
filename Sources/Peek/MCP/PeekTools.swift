@@ -70,10 +70,13 @@ enum PeekTools {
         try await WindowTarget.activate(windowID: windowID.map { UInt32($0) }, app: app, pid: pid.map { pid_t($0) })
     }
 
-    /// Activate the target before sending keys. See `WindowTarget.activateForKeys`.
-    private static func activateForKeys(windowID: Int?, app: String?, pid: Int?) async throws -> KeyDestination {
-        try await WindowTarget.activateForKeys(
-            windowID: windowID.map { UInt32($0) }, app: app, pid: pid.map { pid_t($0) }
+    /// Get ready to send keys to the target. See `WindowTarget.prepareForKeys`.
+    private static func prepareForKeys(
+        windowID: Int?, app: String?, pid: Int?, requireFocus: Bool?
+    ) async throws -> KeyDestination {
+        try await WindowTarget.prepareForKeys(
+            windowID: windowID.map { UInt32($0) }, app: app, pid: pid.map { pid_t($0) },
+            requireFocus: requireFocus ?? false
         )
     }
 
@@ -328,6 +331,10 @@ enum PeekTools {
             "Per-character delay in ms (default: 5). Bump to 10-20 if a lazy field drops/duplicates characters."
         )
         var delay_ms: Int?
+        @InputProperty(
+            "Send only if the target already has the keyboard, and never activate it (default: false). For a non-activating panel (launcher, clipboard manager) that takes keys while another app stays in front."
+        )
+        var require_focus: Bool?
     }
 
     struct KeyArgs: MCPInput {
@@ -343,6 +350,10 @@ enum PeekTools {
         var key: String
         @InputProperty("Modifier keys: any subset of cmd, shift, option, control, fn")
         var modifiers: [String]?
+        @InputProperty(
+            "Send only if the target already has the keyboard, and never activate it (default: false). For a non-activating panel (launcher, clipboard manager) that takes keys while another app stays in front."
+        )
+        var require_focus: Bool?
     }
 
     struct ActionArgs: MCPInput {
@@ -655,26 +666,30 @@ enum PeekTools {
 
     static let type = MCPTool(
         name: "peek_type",
-        description: "Type literal text via keyboard events. With a target, stops with an error saying how much was typed if another app comes to the front. Prefer one peek_type over many peek_action Press calls for character/digit sequences. For modifier chords (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys), use peek_key. Focus a specific text field first via peek_click/peek_action when needed. Always pass app/pid/window_id: it auto-activates the target and sends nothing if another app stays in front; without one, keys go to whatever is in front. sentTo in the result names the app that was in front. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
+        description: "Type literal text via keyboard events. With a target, stops with an error saying how much was typed if another app takes the keyboard. Prefer one peek_type over many peek_action Press calls for character/digit sequences. For modifier chords (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys), use peek_key. Focus a specific text field first via peek_click/peek_action when needed. Always pass app/pid/window_id: it auto-activates the target and sends nothing if another app has the keyboard; without one, keys go to whatever has it. Pass require_focus=true to send without activating anything, only if the target already has the keyboard. sentTo in the result names the app that got the keys. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
     ) { (args: TypeArgs) in
         let delayMs = UInt32(max(0, args.delay_ms ?? 5))
-        let destination = try await activateForKeys(windowID: args.window_id, app: args.app, pid: args.pid)
+        let destination = try await prepareForKeys(
+            windowID: args.window_id, app: args.app, pid: args.pid, requireFocus: args.require_focus
+        )
         try await InteractionManager.type(text: args.text, delayMs: delayMs, into: destination.target)
-        return try json(TypeResult(characters: args.text.count, sentTo: destination.front))
+        return try json(TypeResult(characters: args.text.count, sentTo: destination.receiver))
     }
 
     static let key = MCPTool(
         name: "peek_key",
-        description: "Send a single key chord — routes by virtual key code so it triggers app shortcuts (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys). Key is a single character or named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). Modifiers: any of cmd, shift, option, control, fn. Always pass app/pid/window_id: it auto-activates the target and sends nothing if another app stays in front; without one, keys go to whatever is in front. sentTo in the result names the app that was in front. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
+        description: "Send a single key chord — routes by virtual key code so it triggers app shortcuts (⌘S, ⇧⌘T) or non-character keys (Esc, Tab, arrows, F-keys). Key is a single character or named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). Modifiers: any of cmd, shift, option, control, fn. Always pass app/pid/window_id: it auto-activates the target and sends nothing if another app has the keyboard; without one, keys go to whatever has it. Pass require_focus=true to send without activating anything, only if the target already has the keyboard. sentTo in the result names the app that got the keys. In Xcode Device Hub, keys reach the iOS device only with its Capture Keyboard checkbox on (peek_action Press)."
     ) { (args: KeyArgs) in
         let mods = KeyMapping.modifierTokens(args.modifiers ?? [])
         let flags = try KeyMapping.parseModifiers(mods)
         guard let code = KeyMapping.keyCode(named: args.key) else {
             throw PeekError.invalidArgument(name: "key", value: args.key, valid: KeyMapping.allKeyNames)
         }
-        let front = try await activateForKeys(windowID: args.window_id, app: args.app, pid: args.pid).front
+        let receiver = try await prepareForKeys(
+            windowID: args.window_id, app: args.app, pid: args.pid, requireFocus: args.require_focus
+        ).receiver
         await InteractionManager.sendKey(keyCode: code, flags: flags)
-        return try json(KeyResult(key: args.key, modifiers: mods, keyCode: Int(code), sentTo: front))
+        return try json(KeyResult(key: args.key, modifiers: mods, keyCode: Int(code), sentTo: receiver))
     }
 
     static let action = MCPTool(
@@ -724,7 +739,7 @@ enum PeekTools {
 
     static let menu = MCPTool(
         name: "peek_menu",
-        description: "Read or click an app's menu bar. Modes: 'find' (read-only, returns matches with paths like 'Edit > Copy'); 'path' (read-only, scoped submenu — 'Debug' or 'Edit > Find'); 'click' (triggers an item, activates the app first; returns the clicked item's full path). Click presses the first enabled match, preferring an exact title — when a title repeats across menus ('Clear Menu' under Apple > Recent Items and File > Open Recent), pass the full path as click or combine click with path. Pass extras=true to target the status-item / menu bar extra bar (NSStatusItem, SwiftUI MenuBarExtra) instead of the main menu — inspect it, or click a status item to open its menu (read the opened menu with a follow-up extras call). With extras, each status item has its frame in screen points, for peek_click/peek_move. System extras (Wi-Fi, Sound, Clock, Control Center) belong to app 'MenuBarAgent' on macOS 27; an item MenuBarAgent hosts for another app opens on click but its menu isn't readable through extras. No-arg form truncates on large menus — pass find or path. Items hidden via NSMenuItem.isHidden=true (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via peek_key."
+        description: "Read or click an app's menu bar. Modes: 'find' (read-only, returns matches with paths like 'Edit > Copy'); 'path' (read-only, scoped submenu — 'Debug' or 'Edit > Find'); 'click' (triggers an item, activates the app first; returns the clicked item's full path). Click presses the first enabled match, preferring an exact title — when a title repeats across menus ('Clear Menu' under Apple > Recent Items and File > Open Recent), pass the full path as click or combine click with path. Pass extras=true to target the status-item / menu bar extra bar (NSStatusItem, SwiftUI MenuBarExtra) instead of the main menu — inspect it, or click a status item to open its menu (read the opened menu with a follow-up extras call). With extras, each status item has visible and, unless hidden (menu bar full; reveal with app='MenuBarAgent' click='Show Hidden Menu Bar Items'), its frame in screen points. click leaves the item's app active; for a click like a user's, peek_click the frame's centre WITHOUT app/pid/window_id. System extras (Wi-Fi, Sound, Clock, Control Center) belong to app 'MenuBarAgent' on macOS 27; an item MenuBarAgent hosts for another app opens on click but its menu isn't readable through extras. No-arg form truncates on large menus — pass find or path. Items hidden via NSMenuItem.isHidden=true (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via peek_key."
     ) { (args: MenuArgs) in
         // The menu bar is per-app, not per-window — resolving a window would
         // wrongly fail for apps that are running but have no windows (Finder
@@ -851,6 +866,9 @@ enum PeekTools {
                     "delta_x": .integer("scroll: points, positive = right"),
                     "text": .string("type: the text"),
                     "key": .string("key: one character or a name (return, escape, tab, delete, up, f1…)"),
+                    "require_focus": .boolean(
+                        "type/key: send only if the app already has the keyboard, without activating it"
+                    ),
                     "output": .string("capture: file path. Without it the image is returned inline")
                 ],
                 required: ["do"]

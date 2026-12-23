@@ -104,8 +104,8 @@ struct RunStep: Decodable {
         case press(Query)
         case click(Spot, Click)
         case scroll(Spot, deltaX: Int, deltaY: Int)
-        case type(String)
-        case key(name: String, code: CGKeyCode, flags: CGEventFlags)
+        case type(String, requireFocus: Bool)
+        case key(name: String, code: CGKeyCode, flags: CGEventFlags, requireFocus: Bool)
         case capture(output: String?)
     }
 
@@ -150,6 +150,7 @@ struct RunStep: Decodable {
         case x, y, dx, dy, button, count, modifiers
         case deltaX = "delta_x", deltaY = "delta_y"
         case text, key, output
+        case requireFocus = "require_focus"
     }
 
     private static func fields(of kind: Kind) -> [CodingKeys] {
@@ -160,8 +161,8 @@ struct RunStep: Decodable {
         case .press: query
         case .click: spot + [.button, .count, .modifiers]
         case .scroll: spot + [.deltaX, .deltaY]
-        case .type: [.text]
-        case .key: [.key, .modifiers]
+        case .type: [.text, .requireFocus]
+        case .key: [.key, .modifiers, .requireFocus]
         case .capture: [.output]
         }
     }
@@ -206,13 +207,15 @@ struct RunStep: Decodable {
             guard deltaX != 0 || deltaY != 0 else { throw PeekError.invalidRun("needs delta_y or delta_x.") }
             return try .scroll(spot(from: container), deltaX: deltaX, deltaY: deltaY)
         case .type:
-            return try .type(text(.text, from: container))
+            return try .type(text(.text, from: container), requireFocus: requireFocus(from: container))
         case .key:
             let name = try text(.key, from: container)
             guard let code = KeyMapping.keyCode(named: name) else {
                 throw PeekError.invalidRun("unknown key '\(name)'. Use one character or a name like return or escape.")
             }
-            return try .key(name: name, code: code, flags: flags(from: container))
+            return try .key(
+                name: name, code: code, flags: flags(from: container), requireFocus: requireFocus(from: container)
+            )
         case .capture:
             return try .capture(output: optionalText(.output, from: container))
         }
@@ -260,6 +263,10 @@ struct RunStep: Decodable {
         }
         guard dx == nil, dy == nil else { throw PeekError.invalidRun("dx and dy need an element.") }
         return .point(x: x, y: y)
+    }
+
+    private static func requireFocus(from container: KeyedDecodingContainer<CodingKeys>) throws -> Bool {
+        try container.decodeIfPresent(Bool.self, forKey: .requireFocus) ?? false
     }
 
     private static func flags(from container: KeyedDecodingContainer<CodingKeys>) throws -> CGEventFlags {

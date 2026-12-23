@@ -65,6 +65,23 @@ struct RunStepTests {
     }
 
     @Test
+    func onlyKeystrokesCanRequireFocus() throws {
+        for (json, expected) in [(#""text": "a""#, false), (#""text": "a", "require_focus": true"#, true)] {
+            guard case let .type(_, requireFocus) = try step(#"{ "do": "type", \#(json) }"#).action else {
+                Issue.record("not a type step")
+                return
+            }
+            #expect(requireFocus == expected)
+        }
+        guard case .key(_, _, _, requireFocus: true) =
+            try step(#"{ "do": "key", "key": "a", "require_focus": true }"#).action else {
+            Issue.record("the key step dropped require_focus")
+            return
+        }
+        #expect(throws: PeekError.self) { try step(#"{ "do": "press", "title": "A", "require_focus": true }"#) }
+    }
+
+    @Test
     func onlyStepsThatActChangeTheUI() throws {
         #expect(try !step(#"{ "do": "expect", "title": "A" }"#).changesUI)
         #expect(try !step(#"{ "do": "capture" }"#).changesUI)

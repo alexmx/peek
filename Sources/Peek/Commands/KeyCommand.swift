@@ -23,6 +23,12 @@ struct KeyCommand: AsyncParsableCommand {
     )
     var modifiers: [String] = []
 
+    @Flag(
+        name: .long,
+        help: "Send only if the target already has the keyboard; never activate it. For a panel that takes keys while another app stays in front."
+    )
+    var requireFocus = false
+
     @Option(name: .long, help: "Output format")
     var format: OutputFormat = .default
 
@@ -34,15 +40,15 @@ struct KeyCommand: AsyncParsableCommand {
             throw PeekError.invalidArgument(name: "key", value: key, valid: KeyMapping.allKeyNames)
         }
 
-        let front = try await target.activateForKeys().front
+        let receiver = try await target.prepareForKeys(requireFocus: requireFocus).receiver
 
         await InteractionManager.sendKey(keyCode: code, flags: flags)
 
-        let result = KeyResult(key: key, modifiers: tokens, keyCode: Int(code), sentTo: front)
+        let result = KeyResult(key: key, modifiers: tokens, keyCode: Int(code), sentTo: receiver)
 
         try emit(result, as: format) {
             let modText = tokens.isEmpty ? "" : tokens.joined(separator: "+") + "+"
-            print("Sent \(modText)\(key) (keyCode \(code)) to \(front?.label ?? "no app in front")")
+            print("Sent \(modText)\(key) (keyCode \(code)) to \(receiver?.label ?? "an unknown app")")
         }
     }
 }

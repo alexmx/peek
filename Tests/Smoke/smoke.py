@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Smoke scenarios for `peek run`, the `peek_run` MCP tool and activation, against a real app.
 
-Builds peek and SmokeApp (a small app whose buttons set up each scenario), then runs every
-scenario through the CLI or the MCP server against a fresh copy of the app, and prints PASS
-or FAIL for each. Exits 1 if any fails.
+Builds peek, SmokeApp (a small app whose buttons set up each scenario) and PanelApp (a
+menu-bar app with a panel that takes the keyboard), then runs every scenario
+through the CLI or the MCP server against a fresh copy of the app, and prints PASS or FAIL for each. Exits 1 if any fails.
 
 Needs Accessibility and Screen Recording permission for the terminal, and a logged-in
-screen. It takes over the mouse and keyboard for under a minute: don't type meanwhile.
-Keystrokes go only to SmokeApp, which has no menus, and a run stops if it can't bring
-SmokeApp to the front.
+screen. It takes over the mouse and keyboard for a minute or two: don't type
+meanwhile. Keystrokes go only to those apps, which have no menus, and a run stops if it can't
+bring SmokeApp to the front.
 
 Usage: Tests/Smoke/smoke.py [--peek PATH] [scenario ...]
 """
@@ -36,23 +36,45 @@ class Smoke:
         self.peek = peek
         self.pids = []
         self.bundle = os.path.join(self.work, "SmokeApp.app")
+        self.panel_bundle = os.path.join(self.work, "PanelApp.app")
 
     def build(self):
         if self.peek is None:
             run_or_explain(["swift", "build"], cwd=ROOT)
             self.peek = os.path.join(ROOT, ".build", "debug", "peek")
-        binary = os.path.join(self.bundle, "Contents", "MacOS")
+        self.bundle_app("SmokeApp", self.bundle)
+        self.bundle_app("PanelApp", self.panel_bundle)
+
+    def bundle_app(self, name, bundle):
+        binary = os.path.join(bundle, "Contents", "MacOS")
         os.makedirs(binary)
-        run_or_explain(["swiftc", "-O", os.path.join(ROOT, "Tests", "Smoke", "SmokeApp.swift"), "-o",
-                        os.path.join(binary, "SmokeApp")])
-        with open(os.path.join(self.bundle, "Contents", "Info.plist"), "w") as plist:
+        run_or_explain(["swiftc", "-O", os.path.join(ROOT, "Tests", "Smoke", name + ".swift"), "-o",
+                        os.path.join(binary, name)])
+        with open(os.path.join(bundle, "Contents", "Info.plist"), "w") as plist:
             plist.write(
                 '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
-                "<key>CFBundleIdentifier</key><string>dev.peek.smoke</string>"
-                "<key>CFBundleExecutable</key><string>SmokeApp</string>"
-                "<key>CFBundleName</key><string>SmokeApp</string>"
+                "<key>CFBundleIdentifier</key><string>dev.peek.%s</string>"
+                "<key>CFBundleExecutable</key><string>%s</string>"
+                "<key>CFBundleName</key><string>%s</string>"
                 "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>"
+                % ("smoke" if name == "SmokeApp" else "smoke-panel", name, name)
             )
+
+    def launch_panel(self, items=0):
+        """Start a PanelApp with `items` status items; returns its pid and log path."""
+        log = os.path.join(self.work, "log-%d" % len(self.pids))
+        subprocess.run(["open", "-n", "-g", self.panel_bundle, "--args", log, str(items)], check=True)
+        return self.wait_for_pid(log, "PanelApp"), log
+
+    def wait_for_pid(self, log, name):
+        for _ in range(100):
+            lines = read_lines(log)
+            if lines and lines[0].startswith("pid "):
+                pid = int(lines[0].split()[1])
+                self.pids.append(pid)
+                return pid
+            time.sleep(0.1)
+        raise AssertionError(name + " didn't start")
 
     def launch(self, unbundled=False):
         """Start a fresh SmokeApp and return its pid and log path. It comes to the front, unless
@@ -66,16 +88,7 @@ class Smoke:
             subprocess.Popen([bare, log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
             subprocess.run(["open", "-n", self.bundle, "--args", log], check=True)
-        pid = None
-        for _ in range(100):
-            lines = read_lines(log)
-            if lines and lines[0].startswith("pid "):
-                pid = int(lines[0].split()[1])
-                break
-            time.sleep(0.1)
-        if pid is None:
-            raise AssertionError("SmokeApp didn't start")
-        self.pids.append(pid)
+        pid = self.wait_for_pid(log, "SmokeApp")
         for _ in range(50):
             found = subprocess.run(
                 [self.peek, "find", "--pid", str(pid), "--title", "Count", "--limit", "1"], capture_output=True
@@ -413,7 +426,7 @@ def keys_never_reach_another_app(smoke):
         sent = subprocess.run([smoke.peek, *command, "--pid", str(behind)], capture_output=True, text=True)
         time.sleep(0.3)  # the app in front would handle a stray key after peek returns
         check(keys(log) == [], "%s reached the app in front: %s" % (command[0], keys(log)))
-        check(sent.returncode == 1 and "'SmokeApp' (pid %d) is in front" % front in sent.stderr,
+        check(sent.returncode == 1 and "'SmokeApp' (pid %d) has the keyboard" % front in sent.stderr,
               "%s: exit %d, %s" % (command[0], sent.returncode, sent.stderr.strip()))
 
 
@@ -457,6 +470,72 @@ def an_mcp_server_notices_another_app_in_front(smoke):
     time.sleep(0.3)  # the app in front would handle a stray key after peek returns
     check(keys(other_log) == [], "keys reached the other app: %s" % keys(other_log), results)
     check(keys(log) == list("abcdef"), "the app got %s" % keys(log), results)
+
+
+def open_panel(pid, log):
+    """Open PanelApp's panel and return its window ID."""
+    os.kill(pid, signal.SIGUSR1)
+    for _ in range(30):
+        windows = [line.split()[1] for line in read_lines(log) if line.startswith("window ")]
+        if windows:
+            time.sleep(0.3)  # for the panel to take the keyboard
+            return windows[-1]
+        time.sleep(0.1)
+    raise AssertionError("the panel didn't open")
+
+
+def require_focus_sends_only_to_the_keyboards_owner(smoke):
+    """A panel can hold the keyboard while another app stays in front. --require-focus reaches
+    it without disturbing that, and sends nothing to an app that doesn't have the keyboard."""
+    def peek(*command, plan=None):
+        return subprocess.run([smoke.peek, *command], capture_output=True, text=True,
+                              input=json.dumps(plan) if plan else None)
+
+    panel, panel_log = smoke.launch_panel()
+    front, front_log = smoke.launch()
+    for target in (["--pid", str(panel)], []):
+        refused = peek("key", "--key", "x", "--require-focus", *target)
+        check(refused.returncode != 0, "sent with the panel closed", refused.stdout)
+        check("SmokeApp" in refused.stderr if target else "needs" in refused.stderr, refused.stderr.strip())
+
+    window = open_panel(panel, panel_log)
+    sent = [
+        peek("key", "--key", "a", "--require-focus", "--pid", str(panel), "--format", "json"),
+        peek("type", "--text", "b", "--require-focus", window),
+        peek("run", plan={"pid": panel, "steps": [{"do": "key", "key": "c", "require_focus": True},
+                                                  {"do": "type", "text": "d", "require_focus": True}]}),
+    ]
+    check(all(s.returncode == 0 for s in sent), "refused", [s.stderr + s.stdout for s in sent])
+    check(json.loads(sent[0].stdout)["sentTo"]["pid"] == panel, "wrong receiver: " + sent[0].stdout)
+    refused = [peek("key", "--key", "x", "--require-focus", "--pid", str(front)),
+               peek("key", "--key", "x", "--pid", str(front)),
+               peek("run", plan={"pid": front, "steps": [{"do": "key", "key": "x"}]})]
+    time.sleep(0.3)  # the apps handle the keys after peek returns
+    check(keys(panel_log) == list("abcd"), "the panel got %s" % keys(panel_log))
+    check(keys(front_log) == [], "SmokeApp got %s" % keys(front_log))
+    check(all(r.returncode == 1 and "PanelApp" in r.stderr + r.stdout for r in refused), "not refused",
+          [r.stderr + r.stdout for r in refused])
+
+    # It never activated anything: SmokeApp is still in front, so it gets the keyboard back.
+    os.kill(panel, signal.SIGUSR2)
+    time.sleep(0.3)
+    check(peek("key", "--key", "e", "--require-focus", "--pid", str(front)).returncode == 0, "SmokeApp lost its place")
+
+
+def hidden_status_items_say_so(smoke):
+    """More icons than fit: macOS gives the hidden ones a position that isn't theirs."""
+    pid, _ = smoke.launch_panel(items=40)
+    time.sleep(1.5)  # for the menu bar to lay them out
+    listing = subprocess.run([smoke.peek, "menu", "--pid", str(pid), "--extras", "--format", "json"],
+                             capture_output=True, text=True)
+    check(listing.returncode == 0, "menu failed: " + listing.stderr.strip())
+    items = json.loads(listing.stdout)["children"]
+    hidden = [i for i in items if i.get("visible") is False]
+    check(hidden and all("frame" not in i for i in hidden), "no hidden item, or one with a frame", items[:3])
+    shown = [i for i in items if i.get("visible") is True]
+    check(len(hidden) + len(shown) == len(items), "an item without visible", items[:3])
+    places = [(i["frame"]["x"], i["frame"]["y"]) for i in shown]
+    check(len(places) == len(set(places)), "visible items share a position", shown)
 
 
 def key_and_type_name_the_receiver(smoke):
@@ -538,6 +617,8 @@ SCENARIOS = [
     keys_never_reach_another_app,
     typing_stops_when_another_app_comes_forward,
     an_mcp_server_notices_another_app_in_front,
+    require_focus_sends_only_to_the_keyboards_owner,
+    hidden_status_items_say_so,
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
     mcp_returns_captures_and_failures_inline,

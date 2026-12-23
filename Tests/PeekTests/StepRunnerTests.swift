@@ -60,8 +60,8 @@ struct StepRunnerTests {
                 },
                 click: { x, y, _ in try await self.act("click \(x),\(y)") },
                 scroll: { x, y, dx, dy in try await self.act("scroll \(x),\(y) by \(dx),\(dy)") },
-                type: { try await self.act("type \($0)") },
-                key: { code, _ in try await self.act("key \(code)") },
+                type: { text, _ in try await self.act("type \(text)") },
+                key: { code, _, _ in try await self.act("key \(code)") },
                 capture: { output, label in
                     self.log.append("capture \(label)")
                     if let error = self.captureError { throw error }

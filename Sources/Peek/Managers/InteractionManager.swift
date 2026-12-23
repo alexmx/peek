@@ -136,9 +136,7 @@ enum InteractionManager {
         await frontmostApp()?.pid == app.processIdentifier
     }
 
-    /// The app in front, which keystrokes go to unless another app's floating panel (such as
-    /// Spotlight) holds the keyboard. Asking accessibility for the focused app would cover
-    /// that, but it fails with some apps in front.
+    /// The app in front. Another app's panel may have the keyboard: see `KeyboardFocus`.
     ///
     /// `NSWorkspace.frontmostApplication` reflects window-server-acknowledged state more
     /// reliably than `NSRunningApplication.isActive`, which can flip true while the actual
@@ -638,9 +636,9 @@ enum InteractionManager {
     /// Type `text` key by key. Shift is held once across each run of characters that need
     /// it, like a typist, rather than pressed per capital (each press costs two modifier gaps).
     ///
-    /// Throws `typingInterrupted` once `target`, if any, is no longer in front: a long text
-    /// takes seconds, and the rest would go to whichever app came forward. A key sent just as that happens can
-    /// still land there.
+    /// Throws `typingInterrupted` once `target`, if any, loses the keyboard: a long text takes
+    /// seconds, and the rest would go to whichever app has it. A key sent just as that happens
+    /// can still land there.
     static func type(text: String, delayMs: UInt32 = 5, into target: ElementOwner?) async throws {
         var typed = 0
         for run in shiftRuns(text) {
@@ -650,10 +648,10 @@ enum InteractionManager {
             await withModifiers(flags) {
                 for char in run.characters {
                     if let target {
-                        let front = await frontmostApp()
-                        guard front?.pid == target.pid else {
+                        let receiver = await KeyboardFocus.receiver()
+                        guard receiver?.pid == target.pid else {
                             interruption = .typingInterrupted(
-                                typed: typed, of: text.count, target: target, front: front
+                                typed: typed, of: text.count, target: target, receiver: receiver
                             )
                             return
                         }

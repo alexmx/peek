@@ -26,6 +26,9 @@ struct RunCommand: AsyncParsableCommand {
         button, count and modifiers; scroll takes delta_y and delta_x. Scroll a ScrollArea, not its \
         content: the centre of long content is usually off screen.
         
+        type, key: text, or key and modifiers; require_focus: true sends only if the app already \
+        has the keyboard, without activating it.
+        
         Exits 1 when a step fails, with a screenshot of the window at that point. Nothing \
         acts on the app after two minutes.
         """

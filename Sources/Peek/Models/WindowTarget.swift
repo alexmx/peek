@@ -2,19 +2,19 @@ import AppKit
 import ArgumentParser
 import CoreGraphics
 
-/// Where keystrokes go. Can't be made with a target that isn't in front.
+/// Where keystrokes go. Can't be made with a target that doesn't have the keyboard.
 struct KeyDestination {
     /// The app the keys are meant for; nil when the caller named none, so any app may get them.
     let target: ElementOwner?
-    /// The app in front, which gets the keys.
-    let front: ElementOwner?
+    /// The app that gets the keys (see `KeyboardFocus.receiver`).
+    let receiver: ElementOwner?
 
-    init(target: ElementOwner?, front: ElementOwner?) throws {
-        if let target, front?.pid != target.pid {
-            throw PeekError.keysOffTarget(target: target, front: front)
+    init(target: ElementOwner?, receiver: ElementOwner?) throws {
+        if let target, receiver?.pid != target.pid {
+            throw PeekError.keysOffTarget(target: target, receiver: receiver)
         }
         self.target = target
-        self.front = front
+        self.receiver = receiver
     }
 }
 
@@ -43,9 +43,9 @@ struct WindowTarget: ParsableArguments {
         try await Self.activate(windowID: windowID, app: app, pid: pid)
     }
 
-    /// Bring the target to the foreground for keystrokes. See the static version.
-    func activateForKeys() async throws -> KeyDestination {
-        try await Self.activateForKeys(windowID: windowID, app: app, pid: pid)
+    /// Get ready to send keystrokes to the target. See the static version.
+    func prepareForKeys(requireFocus: Bool) async throws -> KeyDestination {
+        try await Self.prepareForKeys(windowID: windowID, app: app, pid: pid, requireFocus: requireFocus)
     }
 
     /// Activate the target, then verify each point lands on it. See the static version.
@@ -69,18 +69,49 @@ struct WindowTarget: ParsableArguments {
         return try await InteractionManager.activateApp(pid: resolvePID(windowID: nil, app: app, pid: pid))
     }
 
-    /// For keystrokes (`type`/`key`), which go to whatever app is in front: activate the
-    /// target, then throw `keysOffTarget` unless its app is the one in front. A failed
-    /// activation alone isn't fatal: the app can be in front while the order of its windows
-    /// can't be confirmed, e.g. with a focused panel.
-    static func activateForKeys(windowID: UInt32?, app: String?, pid: pid_t?) async throws -> KeyDestination {
+    /// Get ready to send keystrokes, which go to whatever app has the keyboard: activate the
+    /// target, then throw `keysOffTarget` unless it has it. A failed activation alone isn't
+    /// fatal: the app can have the keyboard while the order of its windows can't be confirmed,
+    /// e.g. with a focused panel.
+    ///
+    /// With `requireFocus`, nothing is activated: the target must have the keyboard already,
+    /// and a target window must be the one its app has focused.
+    static func prepareForKeys(
+        windowID: UInt32?, app: String?, pid: pid_t?, requireFocus: Bool = false
+    ) async throws -> KeyDestination {
+        if requireFocus { return try await focusedDestination(windowID: windowID, app: app, pid: pid) }
+
         let target: ElementOwner?
         do {
             target = try await activate(windowID: windowID, app: app, pid: pid).map { ElementOwner(pid: $0.pid) }
         } catch PeekError.activationFailed(let pid, _) {
             target = ElementOwner(pid: pid)
         }
-        return try await KeyDestination(target: target, front: InteractionManager.frontmostApp())
+        // The keyboard can follow the app a moment later.
+        let deadline = AXDeadline(limit: 0.3)
+        while let target, await KeyboardFocus.receiver()?.pid != target.pid, !deadline.hasPassed {
+            try await Delay.milliseconds(20)
+        }
+        return try await KeyDestination(target: target, receiver: KeyboardFocus.receiver())
+    }
+
+    private static func focusedDestination(
+        windowID: UInt32?, app: String?, pid: pid_t?
+    ) async throws -> KeyDestination {
+        guard windowID != nil || app != nil || pid != nil else {
+            throw ValidationError("Requiring focus needs a target: an app, a pid or a window ID.")
+        }
+        let target = try await ElementOwner(pid: resolvePID(windowID: windowID, app: app, pid: pid))
+        // Not `receiver`: the app in front is only a guess at who has the keyboard.
+        guard let owner = KeyboardFocus.owner() else { throw PeekError.keyboardOwnerUnknown }
+        let destination = try KeyDestination(target: target, receiver: owner)
+        if let windowID {
+            let focused = try AXBridge.focusedWindowID(pid: target.pid)
+            guard focused == windowID else {
+                throw PeekError.windowNotFocused(windowID, target: target, focused: focused)
+            }
+        }
+        return destination
     }
 
     /// For coordinate gestures (click/drag/scroll): activate the target, then verify each

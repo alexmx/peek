@@ -28,8 +28,10 @@ enum PeekError: LocalizedError {
     case noCapturableWindow
     case encodingFailed
     case activationFailed(pid_t, String)
-    case keysOffTarget(target: ElementOwner, front: ElementOwner?)
-    case typingInterrupted(typed: Int, of: Int, target: ElementOwner, front: ElementOwner?)
+    case keysOffTarget(target: ElementOwner, receiver: ElementOwner?)
+    case typingInterrupted(typed: Int, of: Int, target: ElementOwner, receiver: ElementOwner?)
+    case keyboardOwnerUnknown
+    case windowNotFocused(CGWindowID, target: ElementOwner, focused: CGWindowID?)
     case unsupportedAction(String, supported: [String])
     case timeout(String, TimeInterval)
     case windowHidden(CGWindowID)
@@ -89,10 +91,14 @@ enum PeekError: LocalizedError {
             "Failed to encode result as JSON."
         case .activationFailed(let pid, let name):
             "Failed to bring '\(name)' (pid \(pid)) to the foreground. macOS may have denied the activation request; try clicking the app's Dock icon and retrying."
-        case .keysOffTarget(let target, let front):
-            "No keys were sent: \(front?.label ?? "no app") is in front, not the target \(target.label), which couldn't be brought forward. Try clicking the target's Dock icon and retrying."
-        case .typingInterrupted(let typed, let total, let target, let front):
-            "Stopped after \(typed) of \(total) characters: \(front?.label ?? "no app") came to the front instead of \(target.label), and may have got the last one. Check what the text field holds before typing the rest."
+        case .keysOffTarget(let target, let receiver):
+            "No keys were sent: \(receiver?.label ?? "no app") has the keyboard, not the target \(target.label). Close whatever holds the keyboard, or click in the target, then retry."
+        case .typingInterrupted(let typed, let total, let target, let receiver):
+            "Stopped after \(typed) of \(total) characters: \(receiver?.label ?? "no app") took the keyboard from \(target.label), and may have got the last one. Check what the text field holds before typing the rest."
+        case .keyboardOwnerUnknown:
+            "No keys were sent: macOS doesn't say which app has the keyboard, so focus can't be required. Retry without requiring it to activate the target instead."
+        case .windowNotFocused(let id, let target, let focused):
+            "No keys were sent: \(target.label) has the keyboard, but in \(focused.map { "window \($0)" } ?? "no window peek can identify"), not window \(id)."
         case .unsupportedAction(let action, let supported):
             if supported.isEmpty {
                 "Action '\(action)' is not supported on this element. The element exposes no AX actions — pick a different element or use peek_click on its coordinates."
