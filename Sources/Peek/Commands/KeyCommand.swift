@@ -34,7 +34,7 @@ struct KeyCommand: AsyncParsableCommand {
             throw PeekError.invalidArgument(name: "key", value: key, valid: KeyMapping.allKeyNames)
         }
 
-        let front = try await target.activateForKeys()
+        let front = try await target.activateForKeys().front
 
         await InteractionManager.sendKey(keyCode: code, flags: flags)
 

@@ -90,8 +90,8 @@ extension MenuNode {
         // A status item with no label is still worth a line: its position is what identifies it.
         guard !title.isEmpty || frame != nil else {
             if role == "MenuItem" { return ["\(indent)---"] }
-            // An untitled container (an AXMenu, the AXGroup around a status item, a status
-            // item with no label) adds no line of its own; its children take its place.
+            // An untitled container (an AXMenu, the AXGroup around a status item) adds no line
+            // of its own; its children take its place.
             return children.flatMap { $0.lines(depth: depth) }
         }
 

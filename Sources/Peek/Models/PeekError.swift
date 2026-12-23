@@ -28,7 +28,8 @@ enum PeekError: LocalizedError {
     case noCapturableWindow
     case encodingFailed
     case activationFailed(pid_t, String)
-    case keysOffTarget(target: String, targetPID: pid_t, front: ElementOwner?)
+    case keysOffTarget(target: ElementOwner, front: ElementOwner?)
+    case typingInterrupted(typed: Int, of: Int, target: ElementOwner, front: ElementOwner?)
     case unsupportedAction(String, supported: [String])
     case timeout(String, TimeInterval)
     case windowHidden(CGWindowID)
@@ -88,8 +89,10 @@ enum PeekError: LocalizedError {
             "Failed to encode result as JSON."
         case .activationFailed(let pid, let name):
             "Failed to bring '\(name)' (pid \(pid)) to the foreground. macOS may have denied the activation request; try clicking the app's Dock icon and retrying."
-        case .keysOffTarget(let target, let targetPID, let front):
-            "No keys were sent: \(front?.label ?? "no app") is in front, not the target '\(target)' (pid \(targetPID)), which couldn't be brought forward. Try clicking the target's Dock icon and retrying."
+        case .keysOffTarget(let target, let front):
+            "No keys were sent: \(front?.label ?? "no app") is in front, not the target \(target.label), which couldn't be brought forward. Try clicking the target's Dock icon and retrying."
+        case .typingInterrupted(let typed, let total, let target, let front):
+            "Stopped after \(typed) of \(total) characters: \(front?.label ?? "no app") came to the front instead of \(target.label), and may have got the last one. Check what the text field holds before typing the rest."
         case .unsupportedAction(let action, let supported):
             if supported.isEmpty {
                 "Action '\(action)' is not supported on this element. The element exposes no AX actions — pick a different element or use peek_click on its coordinates."

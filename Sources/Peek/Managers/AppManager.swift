@@ -34,6 +34,18 @@ enum AppManager {
         }
     }
 
+    /// The running app with this process ID. Use this rather than NSRunningApplication's own
+    /// initializer: in the MCP server, that misses a running app for a millisecond or two after
+    /// another app comes to the front. So nil takes 50ms.
+    static func application(pid: pid_t) -> NSRunningApplication? {
+        let deadline = AXDeadline(limit: 0.05)
+        repeat {
+            if let app = NSRunningApplication(processIdentifier: pid) { return app }
+            Delay.blockingMilliseconds(1)
+        } while !deadline.hasPassed
+        return nil
+    }
+
     /// The running app that best matches `query` (see `bestMatch`). `regularOnly` limits the
     /// search to regular (Dock-visible) apps — used by `quit`, so a name can't hit system agents.
     static func runningApp(

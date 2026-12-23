@@ -127,7 +127,7 @@ enum ScreenCaptureManager {
         if record.isOnScreen != true || record.alpha == 0 {
             return PeekError.windowHidden(windowID)
         }
-        if NSRunningApplication(processIdentifier: record.pid)?.isHidden == true {
+        if AppManager.application(pid: record.pid)?.isHidden == true {
             return PeekError.windowHidden(windowID)
         }
         return await screenCaptureUnavailable() ?? PeekError.captureFailed

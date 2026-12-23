@@ -209,7 +209,7 @@ enum AppLifecycleManager {
         name: String?
     ) async throws -> NSRunningApplication {
         if let pid {
-            guard let app = NSRunningApplication(processIdentifier: pid) else {
+            guard let app = AppManager.application(pid: pid) else {
                 throw PeekError.appNotFound("pid \(pid)")
             }
             return app
@@ -223,7 +223,7 @@ enum AppLifecycleManager {
         if let name {
             // Regular apps only: a name shouldn't be able to terminate system agents.
             guard let match = await AppManager.runningApp(named: name, regularOnly: true),
-                  let app = NSRunningApplication(processIdentifier: match.pid) else {
+                  let app = AppManager.application(pid: match.pid) else {
                 throw PeekError.appNotFound(name)
             }
             return app

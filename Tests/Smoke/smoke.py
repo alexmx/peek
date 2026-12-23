@@ -417,6 +417,48 @@ def keys_never_reach_another_app(smoke):
               "%s: exit %d, %s" % (command[0], sent.returncode, sent.stderr.strip()))
 
 
+def typing_stops_when_another_app_comes_forward(smoke):
+    """The rest of a long text must not go to an app that comes forward meanwhile, bar the one
+    key that may be on its way as it does. The error says how much was typed."""
+    front, front_log = smoke.launch()
+    pid, log = smoke.launch()
+    typing = subprocess.Popen(
+        [smoke.peek, "type", "--text", "a" * 60, "--delay-ms", "50", "--pid", str(pid)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    for _ in range(50):
+        if len(keys(log)) >= 5:
+            break
+        time.sleep(0.05)
+    subprocess.run([smoke.peek, "activate", "--pid", str(front)], capture_output=True, check=True)
+    _, error = typing.communicate(timeout=20)
+    time.sleep(0.3)  # the app in front would handle a stray key after peek returns
+    stray, typed = len(keys(front_log)), len(keys(log))
+    check(stray <= 1, "%d keys reached the other app" % stray)
+    check(5 <= typed < 60 and typing.returncode == 1, "typed %d, exit %s" % (typed, typing.returncode))
+    check("Stopped after %d of 60 characters" % (typed + stray) in error,
+          "%d + %d arrived, but: %s" % (typed, stray, error.strip()))
+
+
+def an_mcp_server_notices_another_app_in_front(smoke):
+    """A server that sent keys to an app must bring it forward again once another app is in
+    front, not go by which one was in front before."""
+    other, other_log = smoke.launch()
+    pid, log = smoke.launch()
+    results = []
+    mcp = MCP(smoke.peek)
+    try:
+        for text in "abcdef":
+            mcp.send("tools/call", {"name": "peek_type", "arguments": {"pid": pid, "text": text}})
+            results.append(mcp.receive()["result"])
+            subprocess.run([smoke.peek, "activate", "--pid", str(other)], capture_output=True, check=True)
+    finally:
+        mcp.close()
+    time.sleep(0.3)  # the app in front would handle a stray key after peek returns
+    check(keys(other_log) == [], "keys reached the other app: %s" % keys(other_log), results)
+    check(keys(log) == list("abcdef"), "the app got %s" % keys(log), results)
+
+
 def key_and_type_name_the_receiver(smoke):
     """With a target the keys reach it, and the CLI and MCP results say who received them."""
     pid, log = smoke.launch()
@@ -494,6 +536,8 @@ SCENARIOS = [
     two_targets_are_rejected,
     an_unbundled_app_is_brought_forward,
     keys_never_reach_another_app,
+    typing_stops_when_another_app_comes_forward,
+    an_mcp_server_notices_another_app_in_front,
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
     mcp_returns_captures_and_failures_inline,

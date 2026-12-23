@@ -47,7 +47,7 @@ enum InteractionManager {
 
         try PermissionManager.requireAccessibility()
 
-        guard let app = NSRunningApplication(processIdentifier: pid) else {
+        guard let app = AppManager.application(pid: pid) else {
             throw PeekError.windowNotFound(windowID)
         }
 
@@ -57,7 +57,7 @@ enum InteractionManager {
         // the on-screen list (background tab, minimized, other Space) still needs the full path.
         // Read only when another of the app's windows is above the target, and only once.
         lazy var appWindows = AXBridge.topLevelWindowIDs(pid: pid)
-        if isFrontmost(app), isWindowTopmost(windowID, appWindows: { appWindows }, requireOnScreen: true) {
+        if await isFrontmost(app), isWindowTopmost(windowID, appWindows: { appWindows }, requireOnScreen: true) {
             return ActivateResult(pid: pid, windowID: windowID, app: name)
         }
 
@@ -68,7 +68,7 @@ enum InteractionManager {
                 app.activate()
                 AXBridge.raise(window)
             },
-            until: { isFrontmost(app) && isWindowTopmost(windowID, appWindows: { appWindows }) }
+            until: { await isFrontmost(app) && isWindowTopmost(windowID, appWindows: { appWindows }) }
         )
 
         return ActivateResult(pid: pid, windowID: windowID, app: name)
@@ -84,19 +84,19 @@ enum InteractionManager {
 
         try PermissionManager.requireAccessibility()
 
-        guard let app = NSRunningApplication(processIdentifier: pid) else {
+        guard let app = AppManager.application(pid: pid) else {
             throw PeekError.appNotFound("pid \(pid)")
         }
         let name = app.localizedName ?? "Unknown"
 
-        if isFrontmost(app) {
+        if await isFrontmost(app) {
             return ActivateResult(pid: pid, windowID: 0, app: name)
         }
 
         try await requestActivation(
             pid: pid, name: name,
             request: { app.activate() },
-            until: { isFrontmost(app) }
+            until: { await isFrontmost(app) }
         )
 
         return ActivateResult(pid: pid, windowID: 0, app: name)
@@ -113,37 +113,42 @@ enum InteractionManager {
         pid: pid_t,
         name: String,
         request: () -> Void,
-        until isDone: () -> Bool
+        until isDone: () async -> Bool
     ) async throws {
         for (attempt, timeout) in [0.5, 0.5].enumerated() {
             request()
             if attempt > 0 { AXBridge.bringToFront(pid: pid) }
             let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
-                if isDone() {
+                if await isDone() {
                     try await Delay.milliseconds(settleMs)
                     return
                 }
                 try await Delay.milliseconds(tickMs)
             }
-            if isDone() { return }
+            if await isDone() { return }
         }
         throw PeekError.activationFailed(pid, name)
     }
 
     /// True if `app` is the workspace-frontmost application.
-    /// `NSWorkspace.frontmostApplication` reflects window-server-acknowledged state
-    /// more reliably than `NSRunningApplication.isActive`, which can flip true while
-    /// the actual z-order reorder is still in flight.
-    private static func isFrontmost(_ app: NSRunningApplication) -> Bool {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    private static func isFrontmost(_ app: NSRunningApplication) async -> Bool {
+        await frontmostApp()?.pid == app.processIdentifier
     }
 
     /// The app in front, which keystrokes go to unless another app's floating panel (such as
     /// Spotlight) holds the keyboard. Asking accessibility for the focused app would cover
     /// that, but it fails with some apps in front.
+    ///
+    /// `NSWorkspace.frontmostApplication` reflects window-server-acknowledged state more
+    /// reliably than `NSRunningApplication.isActive`, which can flip true while the actual
+    /// z-order reorder is still in flight. But like the rest of NSWorkspace it only refreshes
+    /// on the main thread (see `AppManager.runningApps`), as the run loop turns: read from a
+    /// background thread, it stays what it was first.
+    @MainActor
     static func frontmostApp() -> ElementOwner? {
-        NSWorkspace.shared.frontmostApplication.map { ElementOwner(pid: $0.processIdentifier) }
+        RunLoop.main.run(mode: .default, before: .now)
+        return NSWorkspace.shared.frontmostApplication.map { ElementOwner(pid: $0.processIdentifier) }
     }
 
     /// True if `windowID` is the front-most window *within its own CG window layer*.
@@ -213,7 +218,7 @@ enum InteractionManager {
     }
 
     private static func appName(of pid: pid_t) -> String {
-        NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)"
+        AppManager.application(pid: pid)?.localizedName ?? "pid \(pid)"
     }
 
     /// Verify each screen point lands on the intended app/window before a coordinate
@@ -476,7 +481,7 @@ enum InteractionManager {
         let top = onScreenWindowsFrontToBack().first(where: { $0.bounds.contains(point) })
         return scrollMode(
             forBundleID: top
-                .flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
+                .flatMap { AppManager.application(pid: $0.pid)?.bundleIdentifier }
         )
     }
 
@@ -632,15 +637,33 @@ enum InteractionManager {
 
     /// Type `text` key by key. Shift is held once across each run of characters that need
     /// it, like a typist, rather than pressed per capital (each press costs two modifier gaps).
-    static func type(text: String, delayMs: UInt32 = 5) async {
+    ///
+    /// Throws `typingInterrupted` once `target`, if any, is no longer in front: a long text
+    /// takes seconds, and the rest would go to whichever app came forward. A key sent just as that happens can
+    /// still land there.
+    static func type(text: String, delayMs: UInt32 = 5, into target: ElementOwner?) async throws {
+        var typed = 0
         for run in shiftRuns(text) {
             let flags: CGEventFlags = run.shift ? .maskShift : []
+            var interruption: PeekError?
+            // Reported after `withModifiers`, which has to release Shift first.
             await withModifiers(flags) {
                 for char in run.characters {
+                    if let target {
+                        let front = await frontmostApp()
+                        guard front?.pid == target.pid else {
+                            interruption = .typingInterrupted(
+                                typed: typed, of: text.count, target: target, front: front
+                            )
+                            return
+                        }
+                    }
+                    typed += 1
                     postKeyPress(KeyMapping.lookup(char).keyCode, flags: flags, text: String(char))
                     await pause(Double(delayMs))
                 }
             }
+            if let interruption { throw interruption }
         }
     }
 

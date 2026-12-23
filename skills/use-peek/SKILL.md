@@ -95,13 +95,13 @@ Modes:
 - `--find TITLE` — search across all menus, returns matches with paths
 - `--path "Menu > Submenu"` — return just that submenu
 - `--click TITLE` — trigger an item (activates the app). Presses the first enabled match, preferring an exact title; prints the clicked item's full path. When a title repeats across menus (`Clear Menu` under Apple › Recent Items and File › Open Recent), pass the full path as `find` returns it (`--click "File > Open Recent > Clear Menu"`) or scope with `--path "File > Open Recent" --click "Clear Menu"`
-- `--extras` — operate on the status-item bar (NSStatusItem / SwiftUI MenuBarExtra `.menu` style) instead of the main menu. Combine with any mode: no-arg lists the status items, `--click "Sync"` presses one to open its menu (read the opened menu with a follow-up `--extras` call). This is the fix for "peek can't see the menu bar status item" — it lives on a separate AX bar the tree/find don't cover. Clicking a `.window`-style extra opens a panel instead of a menu — inspect it with `find`/`tree` on the app, screenshot it via the panel flow under `peek capture`.
+- `--extras` — operate on the status-item bar (NSStatusItem / SwiftUI MenuBarExtra `.menu` style) instead of the main menu. Combine with any mode: no-arg lists the status items, `--click "Sync"` presses one to open its menu (read the opened menu with a follow-up `--extras` call). Each status item is listed with its screen position, for `click`/`move`; an icon with no label shows as `(no label)`. This is the fix for "peek can't see the menu bar status item" — it lives on a separate AX bar the tree/find don't cover. Clicking a `.window`-style extra opens a panel instead of a menu — inspect it with `find`/`tree` on the app, screenshot it via the panel flow under `peek capture`.
 
 No-arg form dumps the full menu bar — avoid on large apps. Items hidden via `NSMenuItem.isHidden=true` (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via `peek key`. If `--extras` reports no status menu, the app's item uses a custom view with no accessibility — locate it visually and click its coordinates.
 
 ### `peek key` — send a key chord
 
-`--key NAME` is a single character (`'1'`, `'/'`) or a named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). `--modifiers cmd,shift,option,control,fn` (comma-separated). Pass `--app`/`--pid` to auto-activate.
+`--key NAME` is a single character (`'1'`, `'/'`) or a named key (escape, tab, return, delete, up/down/left/right, home, end, pageup, pagedown, f1-f12, space). `--modifiers cmd,shift,option,control,fn` (comma-separated). Always pass `--app`/`--pid`: it activates the app and sends nothing if another app stays in front. Without a target, keys go to whatever is in front (`sentTo` in the JSON result).
 
 ```bash
 peek key --key s --modifiers cmd --app TextEdit       # ⌘S
@@ -110,7 +110,7 @@ peek key --key escape --app Calculator
 
 ### `peek type` — type literal text
 
-`--text "..."`. Pass `--app`/`--pid` to auto-activate. `--delay-ms N` per-character delay (default 5) — bump to 10-20 if a lazy text field drops or duplicates characters. Use `peek key` for chords / non-character keys.
+`--text "..."`. Always pass `--app`/`--pid`, as for `peek key`; typing also stops, saying how much was typed, if another app comes forward meanwhile. `--delay-ms N` per-character delay (default 5) — bump to 10-20 if a lazy text field drops or duplicates characters. Use `peek key` for chords / non-character keys.
 
 ### `peek click` — click at screen coordinates
 

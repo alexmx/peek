@@ -136,7 +136,7 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 | `tree` | Accessibility tree of a window | `--depth N` |
 | `find` | Search elements by AX attributes or hit-test | `--role`, `--title` (matches AXTitle OR AXDescription), `--value`, `--desc`, `--enabled true\|false`; `--x --y` for hit-test; `--limit N` (use `--limit 1` for existence checks) |
 | `text` | Read an element's full text, incl. parameterized (NavigableStaticText) text `find`/`tree` show as empty | `--role`/`--title`/`--value`/`--desc` to select; `--offset --length` to page; `--bounds` (screen rect of the range), `--selection` (caret/selection range), `--substring TEXT` (locate by content, pairs with `--bounds`) |
-| `menu` | Inspect or click menu bar items | `--find QUERY`, `--path "Menu > Submenu"`, `--click TITLE` or `--click "Menu > Item"` (combine with `--path` to scope), `--extras` (status-item / menu bar extra bar) |
+| `menu` | Inspect or click menu bar items | `--find QUERY`, `--path "Menu > Submenu"`, `--click TITLE` or `--click "Menu > Item"` (combine with `--path` to scope), `--extras` (status-item / menu bar extra bar; lists each item's screen position) |
 
 ### Interaction
 
@@ -147,8 +147,8 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 | `move` | Move the cursor without clicking — drives hover state, tooltips, cursor updates | `--x --y`; `--from-x --from-y` + `--steps N` for smoothed motion; `--dwell-ms N`; returns `cursor` + `element` for hover verification, and `owner` (pid/app/bundle ID) of the element — the `--pid` for UI `peek apps` doesn't name |
 | `drag` | Drag between two screen points | `--from-x --from-y --to-x --to-y` |
 | `scroll` | Scroll at coordinates | `--x --y --delta-y` (positive = DOWN); `--delta-x`; `--steps N` / `--duration-ms` for smooth accel/decel motion (default: instant jump); auto finger-swipe over Device Hub / Simulator (`--drag` / `--no-drag` to force; a swipe's delta is finger travel in Mac screen points) |
-| `type` | Type literal text via key events | `--text`; `--delay-ms` per-character delay (default 5) |
-| `key` | Send a single key chord | `--key` (character or named: escape, tab, return, delete, arrows, home, end, pageup, pagedown, f1-f12, space); `--modifiers cmd,shift,option,control,fn` |
+| `type` | Type literal text via key events | `--text`; `--delay-ms` per-character delay (default 5); `--app` / `--pid` to target an app — sends nothing if it can't be brought to the front, and stops if another app comes forward |
+| `key` | Send a single key chord | `--key` (character or named: escape, tab, return, delete, arrows, home, end, pageup, pagedown, f1-f12, space); `--modifiers cmd,shift,option,control,fn`; `--app` / `--pid` to target an app — sends nothing if it can't be brought to the front |
 | `activate` | Bring an app to the foreground | `--app`, `--pid` |
 | `run` | Run several steps in order, stopping at the first that fails | JSON from a file or stdin, see [Run several steps](#run-several-steps) |
 

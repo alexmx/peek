@@ -2,6 +2,22 @@ import AppKit
 import ArgumentParser
 import CoreGraphics
 
+/// Where keystrokes go. Can't be made with a target that isn't in front.
+struct KeyDestination {
+    /// The app the keys are meant for; nil when the caller named none, so any app may get them.
+    let target: ElementOwner?
+    /// The app in front, which gets the keys.
+    let front: ElementOwner?
+
+    init(target: ElementOwner?, front: ElementOwner?) throws {
+        if let target, front?.pid != target.pid {
+            throw PeekError.keysOffTarget(target: target, front: front)
+        }
+        self.target = target
+        self.front = front
+    }
+}
+
 struct WindowTarget: ParsableArguments {
     @Argument(help: "The window ID (omit if using --app or --pid)")
     var windowID: UInt32?
@@ -28,7 +44,7 @@ struct WindowTarget: ParsableArguments {
     }
 
     /// Bring the target to the foreground for keystrokes. See the static version.
-    func activateForKeys() async throws -> ElementOwner? {
+    func activateForKeys() async throws -> KeyDestination {
         try await Self.activateForKeys(windowID: windowID, app: app, pid: pid)
     }
 
@@ -56,24 +72,15 @@ struct WindowTarget: ParsableArguments {
     /// For keystrokes (`type`/`key`), which go to whatever app is in front: activate the
     /// target, then throw `keysOffTarget` unless its app is the one in front. A failed
     /// activation alone isn't fatal: the app can be in front while the order of its windows
-    /// can't be confirmed, e.g. with a focused panel. Returns the app in front, which gets the
-    /// keys, with or without a target.
-    static func activateForKeys(windowID: UInt32?, app: String?, pid: pid_t?) async throws -> ElementOwner? {
-        let target: (pid: pid_t, name: String)?
+    /// can't be confirmed, e.g. with a focused panel.
+    static func activateForKeys(windowID: UInt32?, app: String?, pid: pid_t?) async throws -> KeyDestination {
+        let target: ElementOwner?
         do {
-            target = try await activate(windowID: windowID, app: app, pid: pid).map { ($0.pid, $0.app) }
-        } catch PeekError.activationFailed(let pid, let name) {
-            target = (pid, name)
+            target = try await activate(windowID: windowID, app: app, pid: pid).map { ElementOwner(pid: $0.pid) }
+        } catch PeekError.activationFailed(let pid, _) {
+            target = ElementOwner(pid: pid)
         }
-        let front = InteractionManager.frontmostApp()
-        try checkKeysReach(target, front: front)
-        return front
-    }
-
-    /// The rule behind `activateForKeys`. Without a target, any app may get the keys.
-    static func checkKeysReach(_ target: (pid: pid_t, name: String)?, front: ElementOwner?) throws {
-        guard let target, front?.pid != target.pid else { return }
-        throw PeekError.keysOffTarget(target: target.name, targetPID: target.pid, front: front)
+        return try await KeyDestination(target: target, front: InteractionManager.frontmostApp())
     }
 
     /// For coordinate gestures (click/drag/scroll): activate the target, then verify each
@@ -176,7 +183,7 @@ struct WindowTarget: ParsableArguments {
             if let window = frontmostMatch(matching, frontToBack: frontToBack(), reachable: reachable) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
-            if NSRunningApplication(processIdentifier: pid) != nil {
+            if AppManager.application(pid: pid) != nil {
                 return Resolved(windowID: 0, pid: pid)
             }
             throw ValidationError("No window found for PID \(pid). Run 'peek apps' to see available apps.")

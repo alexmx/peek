@@ -22,12 +22,12 @@ struct TypeCommand: AsyncParsableCommand {
     var format: OutputFormat = .default
 
     func run() async throws {
-        let front = try await target.activateForKeys()
+        let destination = try await target.activateForKeys()
 
-        await InteractionManager.type(text: text, delayMs: delayMs)
+        try await InteractionManager.type(text: text, delayMs: delayMs, into: destination.target)
 
-        try emit(TypeResult(characters: text.count, sentTo: front), as: format) {
-            print("Typed \(text.count) character(s) into \(front?.label ?? "no app in front")")
+        try emit(TypeResult(characters: text.count, sentTo: destination.front), as: format) {
+            print("Typed \(text.count) character(s) into \(destination.front?.label ?? "no app in front")")
         }
     }
 }

@@ -43,7 +43,7 @@ struct ScrollResult: Encodable {
 
 struct TypeResult: Encodable {
     let characters: Int
-    /// The app that was in front, so the one the text went to.
+    /// The app that was in front; see `InteractionManager.frontmostApp`.
     let sentTo: ElementOwner?
 }
 
@@ -51,7 +51,7 @@ struct KeyResult: Encodable {
     let key: String
     let modifiers: [String]
     let keyCode: Int
-    /// The app that was in front, so the one the key went to.
+    /// The app that was in front; see `InteractionManager.frontmostApp`.
     let sentTo: ElementOwner?
 }
 
@@ -65,7 +65,7 @@ extension ElementOwner {
     /// Name and bundle ID are fixed for a process's lifetime, so this is safe off the main
     /// actor (unlike `AppManager.runningApps`); both are nil once the process exits.
     init(pid: pid_t) {
-        let app = NSRunningApplication(processIdentifier: pid)
+        let app = AppManager.application(pid: pid)
         self.init(pid: pid, app: app?.localizedName, bundleID: app?.bundleIdentifier)
     }
 

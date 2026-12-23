@@ -28,8 +28,8 @@ extension RunActions {
             }
         }
 
-        // Strict, unlike the `type` and `key` commands: keystrokes go to whichever app is in
-        // front, so if this one can't be, the run must stop rather than type into another.
+        // Stricter than the `type` and `key` commands, which only need the app in front: a run
+        // stops unless its window is too.
         func bringToFront() async throws {
             try await WindowTarget.activate(windowID: windowID, app: nil, pid: pid)
         }
@@ -55,7 +55,7 @@ extension RunActions {
             },
             type: { text in
                 try await bringToFront()
-                await InteractionManager.type(text: text)
+                try await InteractionManager.type(text: text, into: ElementOwner(pid: pid))
             },
             key: { code, flags in
                 try await bringToFront()

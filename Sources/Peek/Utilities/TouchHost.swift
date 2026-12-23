@@ -8,7 +8,7 @@ enum TouchHost {
     static let bundleIDs: Set<String> = ["com.apple.dt.Devices", "com.apple.iphonesimulator"]
 
     static func owns(pid: pid_t) -> Bool {
-        NSRunningApplication(processIdentifier: pid)?.bundleIdentifier.map(bundleIDs.contains) ?? false
+        AppManager.application(pid: pid)?.bundleIdentifier.map(bundleIDs.contains) ?? false
     }
 
     /// Subrole of the group that holds the device screen's bridged elements in Device Hub.
