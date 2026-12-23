@@ -58,8 +58,11 @@ enum AXBridge {
 
     /// An attribute whose value is another element, such as an app's menu bar. Nil when
     /// there is none; throws like `answer`.
-    static func elementAttribute(_ key: String, of element: AXUIElement) throws -> AXUIElement? {
-        guard let value = try attribute(key, of: element), CFGetTypeID(value) == AXUIElementGetTypeID()
+    static func elementAttribute(
+        _ key: String, of element: AXUIElement, patience: TimeInterval = defaultPatience
+    ) throws -> AXUIElement? {
+        guard let value = try attribute(key, of: element, patience: patience),
+              CFGetTypeID(value) == AXUIElementGetTypeID()
         else { return nil }
         // swiftlint:disable:next force_cast
         return (value as! AXUIElement)
@@ -125,31 +128,36 @@ enum AXBridge {
     /// System-wide hit-test: returns the topmost AX element at a screen point regardless of
     /// owning process. Used to identify what's under the cursor across any app or layer
     /// (Dock, menu bar, status items, popovers) without scoping to a known window or pid.
-    static func elementAtSystemWide(x: CGFloat, y: CGFloat) -> AXUIElement? {
+    /// Nil when there is none; throws `elementNotResponding` when the hit-test goes unanswered.
+    static func elementAtSystemWide(x: CGFloat, y: CGFloat) throws -> AXUIElement? {
         let sysWide = AXUIElementCreateSystemWide()
         var element: AXUIElement?
-        let result = AXUIElementCopyElementAtPosition(sysWide, Float(x), Float(y), &element)
-        guard result == .success else { return nil }
-        return element
-    }
-
-    /// Whether `element` is what's on screen at the centre of `frame`, itself or through
-    /// something inside it. False when it's hidden or covered. Nil when the hit-test only finds
-    /// a window of the element's own process: some elements on screen can't be hit (macOS's own
-    /// pill-shaped status item), so it may be there or not.
-    static func isOnTop(_ element: AXUIElement, in frame: CGRect) -> Bool? {
-        guard let hit = elementAtSystemWide(x: frame.midX, y: frame.midY) else { return false }
-        var candidate: AXUIElement? = hit
-        for _ in 0..<maxHitAncestors {
-            guard let current = candidate else { break }
-            if CFEqual(current, element) { return true }
-            candidate = parent(of: current)
+        switch AXUIElementCopyElementAtPosition(sysWide, Float(x), Float(y), &element) {
+        case .success: return element
+        case .cannotComplete: throw PeekError.elementNotResponding
+        default: return nil
         }
-        return role(of: hit) == "Window" && pid(of: hit) == pid(of: element) ? nil : false
     }
 
-    /// How far inside an element a hit-test may land, e.g. on the image in a status item.
-    private static let maxHitAncestors = 6
+    /// Whether `element` is what a hit-test found (`hit`), or contains it. False when something
+    /// else is there. Nil when that can't be told: `hit` is only a window of the element's own
+    /// process (some elements on screen can't be hit, like macOS's own pill-shaped status item),
+    /// or what contains it can't be followed up to its app. Throws like `answer`.
+    static func contains(_ element: AXUIElement, hit: AXUIElement, patience: TimeInterval) throws -> Bool? {
+        var current = hit
+        for _ in 0..<maxHitAncestors {
+            if CFEqual(current, element) { return true }
+            guard let parent = try elementAttribute(kAXParentAttribute, of: current, patience: patience) else {
+                guard role(of: current) == "Application" else { return nil }
+                return role(of: hit) == "Window" && pid(of: hit) == pid(of: element) ? nil : false
+            }
+            current = parent
+        }
+        return nil
+    }
+
+    /// How deep in its app's tree a hit-test may land. Web pages nest far deeper than this.
+    private static let maxHitAncestors = 25
 
     /// Whether an app answers accessibility requests. False for one that is frozen or too
     /// busy to reply (after the ~1.5s the system waits), or that has no accessibility support.
@@ -197,7 +205,7 @@ enum AXBridge {
     /// Whether the process is gone, or a zombie: exited, but not yet waited for by whatever
     /// launched it. Asks the kernel rather than NSWorkspace, which doesn't know every process
     /// that owns elements.
-    private static func hasExited(_ pid: pid_t) -> Bool {
+    static func hasExited(_ pid: pid_t) -> Bool {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var query = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]

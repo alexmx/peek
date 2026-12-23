@@ -48,6 +48,20 @@ final class AXReader {
         try read(element, otherwise: nil) { try AXBridge.menuShortcut(of: element, patience: $0) }
     }
 
+    /// Whether `element` is what's on screen at the centre of `frame`, itself or through
+    /// something inside it. False when it's hidden or covered, nil when that can't be told.
+    func isOnTop(_ element: AXUIElement, in frame: CGRect) throws -> Bool? {
+        try deadline.check()
+        let hit: AXUIElement?
+        do {
+            hit = try AXBridge.elementAtSystemWide(x: frame.midX, y: frame.midY)
+        } catch PeekError.elementNotResponding {
+            return nil
+        }
+        guard let hit else { return false }
+        return try read(hit, otherwise: nil) { try AXBridge.contains(element, hit: hit, patience: $0) }
+    }
+
     /// Run `body`, which reads `element` and gets the patience to have with its app. Returns
     /// `fallback` if the element, or another process owning it, doesn't answer; throws
     /// `appNotResponding` or `appQuit` if the target doesn't, and `timeout` past the deadline.

@@ -76,17 +76,35 @@ enum MenuBarManager {
         extras && (role == "MenuBarItem" || role == "Button")
     }
 
-    /// Whether a menu element is a visible status item, and where. Nil for anything but a
-    /// status item. When the menu bar is full, macOS hides some and gives them all the same
-    /// position, where something else is, so a hidden one has no frame. `isOnTop` says whether
-    /// the item is what's on screen in a rect; `visible` is nil when it can't tell.
+    /// Where a status item is; nil for any other menu element. When the menu bar is full,
+    /// macOS hides some and gives them all the same position, where something else is.
+    /// `isOnTop` says whether the item is what's on screen in a rect, nil if it can't tell.
     static func placement(
-        of node: AXNode, extras: Bool, isOnTop: (CGRect) -> Bool?
-    ) -> (visible: Bool?, frame: AXNode.FrameInfo?)? {
+        of node: AXNode, extras: Bool, isOnTop: (CGRect) throws -> Bool?
+    ) rethrows -> MenuNode.Placement? {
         guard isStatusItem(role: node.role, extras: extras) else { return nil }
-        guard let frame = node.frame, frame.width > 0, frame.height > 0 else { return (false, nil) }
-        let visible = isOnTop(CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height))
-        return (visible, visible == false ? nil : frame)
+        guard let frame = node.frame, frame.width > 0, frame.height > 0 else { return .hidden }
+        return switch try isOnTop(CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)) {
+        case true?: .visible(frame)
+        case false?: .hidden
+        case nil: .uncertain(frame)
+        }
+    }
+
+    /// `node`, read from `element`, as a menu node.
+    private static func menuNode(
+        _ node: AXNode, of element: AXUIElement, path: String? = nil, extras: Bool, reader: AXReader,
+        children: [MenuNode] = []
+    ) throws -> MenuNode {
+        try MenuNode(
+            title: menuLabel(node),
+            role: node.role,
+            enabled: node.enabled ?? true,
+            shortcut: reader.menuShortcut(of: element),
+            path: path,
+            placement: placement(of: node, extras: extras) { try reader.isOnTop(element, in: $0) },
+            children: children
+        )
     }
 
     static func searchMenuElements(
@@ -105,18 +123,9 @@ enum MenuBarManager {
 
         if isMenuEntry(role: node.role, extras: extras), !label.isEmpty,
            label.localizedCaseInsensitiveContains(title) {
-            let shortcut = try reader.menuShortcut(of: element)
-            let placement = placement(of: node, extras: extras) { AXBridge.isOnTop(element, in: $0) }
-            let menuNode = MenuNode(
-                title: label,
-                role: node.role,
-                enabled: node.enabled ?? true,
-                shortcut: shortcut,
-                frame: placement?.frame,
-                visible: placement?.visible,
-                children: []
-            )
-            results.append(menuNode.withPath(currentPath.joined(separator: " > ")))
+            try results.append(menuNode(
+                node, of: element, path: currentPath.joined(separator: " > "), extras: extras, reader: reader
+            ))
         }
 
         for child in try reader.children(of: element) {
@@ -267,21 +276,9 @@ enum MenuBarManager {
         }
 
         let node = try reader.node(of: element)
-        let shortcut = try reader.menuShortcut(of: element)
-
         let childNodes = try reader.children(of: element).map {
             try buildMenuNode(from: $0, depth: depth + 1, extras: extras, reader: reader)
         }
-
-        let placement = placement(of: node, extras: extras) { AXBridge.isOnTop(element, in: $0) }
-        return MenuNode(
-            title: menuLabel(node),
-            role: node.role,
-            enabled: node.enabled ?? true,
-            shortcut: shortcut,
-            frame: placement?.frame,
-            visible: placement?.visible,
-            children: childNodes
-        )
+        return try menuNode(node, of: element, extras: extras, reader: reader, children: childNodes)
     }
 }

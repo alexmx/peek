@@ -372,27 +372,49 @@ struct MenuNodeTests {
         #expect(bar.textLines() == ["Lock", "Quit"])
     }
 
+    private func statusItem(_ title: String, _ placement: MenuNode.Placement, _ children: [MenuNode] = []) -> MenuNode {
+        MenuNode(
+            title: title, role: "MenuBarItem", enabled: true, shortcut: nil, placement: placement, children: children
+        )
+    }
+
+    private func json(_ node: MenuNode) throws -> String {
+        try String(decoding: JSONEncoder().encode(node), as: UTF8.self)
+    }
+
+    private let frame = AXNode.FrameInfo(x: 900, y: 0, width: 30, height: 24)
+
     @Test
-    func aFrameSurvivesCopiesAndIsShown() throws {
-        let frame = AXNode.FrameInfo(x: 900, y: 0, width: 30, height: 24)
-        let clock = MenuNode(
-            title: "Clock", role: "MenuBarItem", enabled: true, shortcut: nil, frame: frame, visible: true, children: []
-        )
-        #expect(clock.withPath("Clock").frame == frame)
-        #expect(clock.pruned(toDepth: 0).frame == frame)
-        #expect(item("", role: "MenuBar", [clock]).textLines() == ["Clock  (900, 0) 30x24"])
-        let unlabelled = MenuNode(
-            title: "", role: "MenuBarItem", enabled: true, shortcut: nil, frame: frame, visible: true,
-            children: [item("Lock")]
-        )
-        #expect(item("", role: "MenuBar", [unlabelled]).textLines() == ["(no label)  (900, 0) 30x24", "  Lock"])
-        let hidden = MenuNode(
-            title: "Sync", role: "Button", enabled: true, shortcut: nil, visible: false, children: []
-        )
-        #expect(item("", role: "MenuBar", [hidden.withPath("Sync")]).textLines() == ["Sync  (hidden)"])
-        #expect(hidden.pruned(toDepth: 0).visible == false)
-        let json = try String(decoding: JSONEncoder().encode(clock), as: UTF8.self)
-        #expect(json.contains("\"frame\""))
-        #expect(try !String(decoding: JSONEncoder().encode(item("New")), as: UTF8.self).contains("frame"))
+    func aPlacementSurvivesCopies() {
+        let clock = statusItem("Clock", .visible(frame))
+        #expect(clock.withPath("Clock").placement == .visible(frame))
+        #expect(clock.pruned(toDepth: 0).placement == .visible(frame))
+    }
+
+    @Test
+    func aPlacementIsShownInText() {
+        let bar = item("", role: "MenuBar", [
+            statusItem("Clock", .visible(frame)), statusItem("Pill", .uncertain(frame)), statusItem("Sync", .hidden),
+            statusItem("", .visible(frame), [item("Lock")])
+        ])
+        #expect(bar.textLines() == [
+            "Clock  (900, 0) 30x24", "Pill  (900, 0) 30x24", "Sync  (hidden)", "(no label)  (900, 0) 30x24", "  Lock"
+        ])
+    }
+
+    @Test
+    func onlyAConfirmedPlacementIsEncodedAsVisibleOrNot() throws {
+        let visible = try json(statusItem("Clock", .visible(frame)))
+        #expect(visible.contains("\"visible\":true"))
+        #expect(visible.contains("\"frame\""))
+        let hidden = try json(statusItem("Sync", .hidden))
+        #expect(hidden.contains("\"visible\":false"))
+        #expect(!hidden.contains("\"frame\""))
+        let uncertain = try json(statusItem("Pill", .uncertain(frame)))
+        #expect(!uncertain.contains("\"visible\""))
+        #expect(uncertain.contains("\"frame\""))
+        let menuItem = try json(item("New"))
+        #expect(!menuItem.contains("\"visible\""))
+        #expect(!menuItem.contains("\"frame\""))
     }
 }

@@ -53,11 +53,7 @@ struct MenuCommand: AsyncParsableCommand {
             let items = try MenuBarManager.findMenuItems(pid: pid, title: find, extras: extras)
             try emit(items, as: format) {
                 for item in items {
-                    var line = item.title
-                    if !item.enabled { line += "  (disabled)" }
-                    if let shortcut = item.shortcut { line += "  \(shortcut)" }
-                    if let frame = item.frame { line += "  \(frame.text)" }
-                    if item.visible == false { line += "  (hidden)" }
+                    var line = item.summary
                     if let path = item.path { line += "  [\(path)]" }
                     print(line)
                 }

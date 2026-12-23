@@ -105,7 +105,7 @@ peek click --x 902 --y 16                        # its centre
 peek key --key c --modifiers cmd --app MyApp --require-focus   # the panel has the keyboard; the app in front stays there
 ```
 
-`"visible": false` (`(hidden)` in text) means the menu bar is full. Reveal the hidden ones with `peek menu --app MenuBarAgent --extras --click "Show Hidden Menu Bar Items"`, then read the position again.
+`"visible": false` (`(hidden)` in text) means the item is hidden, usually because the menu bar is full, or covered. Reveal hidden ones with `peek menu --app MenuBarAgent --extras --click "Show Hidden Menu Bar Items"`, then read the position again.
 
 No-arg form dumps the full menu bar — avoid on large apps. Items hidden via `NSMenuItem.isHidden=true` (e.g. Safari's per-tab ⌘1-9) aren't visible to AX — send the shortcut via `peek key`. If `--extras` reports no status menu, the app's item uses a custom view with no accessibility — locate it visually and click its coordinates.
 

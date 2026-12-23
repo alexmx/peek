@@ -1,17 +1,22 @@
 import Foundation
 
 struct MenuNode: Encodable {
+    /// Whether a status item is on screen, and where, to click or hover it by coordinates.
+    enum Placement: Equatable {
+        case visible(AXNode.FrameInfo)
+        /// Hidden, usually because the menu bar is full, or covered. It has no position of its own.
+        case hidden
+        /// Reported to be here, but a hit-test couldn't confirm it.
+        case uncertain(AXNode.FrameInfo)
+    }
+
     let title: String
     let role: String
     let enabled: Bool
     let shortcut: String?
     let path: String?
-    /// Where a status item is on screen, unless it's hidden, to click or hover it by coordinates. Nil for
-    /// the items of a menu, which have no useful position while it's closed.
-    let frame: AXNode.FrameInfo?
-    /// Whether a status item is on screen, or hidden because the menu bar is full. Nil when
-    /// that can't be told, and for the items of a menu.
-    let visible: Bool?
+    /// Nil for the items of a menu, which have no useful position while it's closed.
+    let placement: Placement?
     let children: [MenuNode]
 
     init(
@@ -20,8 +25,7 @@ struct MenuNode: Encodable {
         enabled: Bool,
         shortcut: String?,
         path: String? = nil,
-        frame: AXNode.FrameInfo? = nil,
-        visible: Bool? = nil,
+        placement: Placement? = nil,
         children: [MenuNode]
     ) {
         self.title = title
@@ -29,8 +33,7 @@ struct MenuNode: Encodable {
         self.enabled = enabled
         self.shortcut = shortcut
         self.path = path
-        self.frame = frame
-        self.visible = visible
+        self.placement = placement
         self.children = children
     }
 
@@ -45,8 +48,14 @@ struct MenuNode: Encodable {
         }
         try container.encodeIfPresent(shortcut, forKey: .shortcut)
         try container.encodeIfPresent(path, forKey: .path)
-        try container.encodeIfPresent(frame, forKey: .frame)
-        try container.encodeIfPresent(visible, forKey: .visible)
+        switch placement {
+        case .visible(let frame):
+            try container.encode(frame, forKey: .frame)
+            try container.encode(true, forKey: .visible)
+        case .hidden: try container.encode(false, forKey: .visible)
+        case .uncertain(let frame): try container.encode(frame, forKey: .frame)
+        case nil: break
+        }
         if !children.isEmpty {
             try container.encode(children, forKey: .children)
         }
@@ -59,8 +68,8 @@ struct MenuNode: Encodable {
     /// Copy without children and with a menu path, for flat search results.
     func withPath(_ path: String) -> MenuNode {
         MenuNode(
-            title: title, role: role, enabled: enabled, shortcut: shortcut, path: path, frame: frame,
-            visible: visible, children: []
+            title: title, role: role, enabled: enabled, shortcut: shortcut, path: path,
+            placement: placement, children: []
         )
     }
 
@@ -76,8 +85,7 @@ struct MenuNode: Encodable {
             enabled: enabled,
             shortcut: shortcut,
             path: path,
-            frame: frame,
-            visible: visible,
+            placement: placement,
             children: nextChildren
         )
     }
@@ -92,22 +100,31 @@ extension MenuNode {
         children.flatMap { $0.lines(depth: 0) }
     }
 
+    /// This node on one line, without its children or path.
+    var summary: String {
+        var line = title.isEmpty ? "(no label)" : title
+        if !enabled { line += "  (disabled)" }
+        if let shortcut { line += "  \(shortcut)" }
+        switch placement {
+        case .visible(let frame), .uncertain(let frame): line += "  \(frame.text)"
+        case .hidden: line += "  (hidden)"
+        case nil: break
+        }
+        return line
+    }
+
     private func lines(depth: Int) -> [String] {
         let indent = String(repeating: "  ", count: depth)
 
         // A status item with no label is still worth a line: its position is what identifies it.
-        guard !title.isEmpty || frame != nil || visible != nil else {
+        guard !title.isEmpty || placement != nil else {
             if role == "MenuItem" { return ["\(indent)---"] }
             // An untitled container (an AXMenu, the AXGroup around a status item) adds no line
             // of its own; its children take its place.
             return children.flatMap { $0.lines(depth: depth) }
         }
 
-        var line = indent + (title.isEmpty ? "(no label)" : title)
-        if !enabled { line += "  (disabled)" }
-        if let shortcut { line += "  \(shortcut)" }
-        if let frame { line += "  \(frame.text)" }
-        if visible == false { line += "  (hidden)" }
+        var line = indent + summary
         if !children.isEmpty, role != "MenuBarItem" { line += "  >" }
         return [line] + children.flatMap { $0.lines(depth: depth + 1) }
     }

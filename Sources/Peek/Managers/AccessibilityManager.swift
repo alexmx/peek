@@ -444,7 +444,7 @@ enum AccessibilityManager {
     /// kilobytes of unrelated text).
     static func elementAtScreenPoint(x: CGFloat, y: CGFloat) throws -> (node: AXNode, pid: pid_t?)? {
         try PermissionManager.requireAccessibility()
-        guard let element = AXBridge.elementAtSystemWide(x: x, y: y) else { return nil }
+        guard let element = try? AXBridge.elementAtSystemWide(x: x, y: y) else { return nil }
         let node = (try? AXBridge.nodeFromElement(element, patience: 0)) ?? AXBridge.unansweredNode
         let stripped = AXNode(
             role: node.role,
