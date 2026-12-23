@@ -674,7 +674,7 @@ enum PeekTools {
 
     static let action = MCPTool(
         name: "peek_action",
-        description: "Find an element by role/title/desc and act on it in one call. Actions: Press (buttons, checkboxes, items in an ALREADY-OPEN menu — for menu BAR use peek_menu --click), Confirm (text fields), ShowMenu (rare; try Press first and read unsupportedAction errors), Increment/Decrement (sliders), Select (rows/items in NSOutlineView/NSTableView/source lists that expose no Press — sets AXSelected; use this instead of coordinate clicks for sidebar/list selection, and verify='diff' to confirm). For shortcuts (⌘S, ⌘W, Esc, F-keys), prefer peek_key. Verification: default to verify='diff' for 'did this update?' checks — much smaller than verify='tree'. Bump delay for apps that lazy-paint values."
+        description: "Find an element by role/title/desc and act on it in one call — an exact title/value/desc wins over an earlier partial match (title='Remove' presses 'Remove', not 'Remove check…'). Actions: Press (buttons, checkboxes, items in an ALREADY-OPEN menu — for menu BAR use peek_menu --click), Confirm (text fields), ShowMenu (rare; try Press first and read unsupportedAction errors), Increment/Decrement (sliders), Select (rows/items in NSOutlineView/NSTableView/source lists that expose no Press — sets AXSelected; use this instead of coordinate clicks for sidebar/list selection, and verify='diff' to confirm). For shortcuts (⌘S, ⌘W, Esc, F-keys), prefer peek_key. Verification: default to verify='diff' for 'did this update?' checks — much smaller than verify='tree'. Bump delay for apps that lazy-paint values."
     ) { (args: ActionArgs) in
         let settleDelay = args.delay ?? 0.15
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
@@ -822,7 +822,7 @@ enum PeekTools {
             "steps": .array("Steps, run in order", items: .object(
                 properties: [
                     "do": .string(
-                        "expect: wait for an element. press: AX Press. click/scroll: at an element's centre or x/y (scroll a ScrollArea: its content's centre is usually off screen). type: text into the focused field. key: one chord. capture: screenshot",
+                        "expect: wait for an element. press: AX Press (an exact label before the first partial match). click/scroll: at an element's centre or x/y (scroll a ScrollArea: its content's centre is usually off screen). type: text into the focused field. key: one chord. capture: screenshot",
                         enum: RunStep.Kind.allCases.map(\.rawValue)
                     ),
                     "role": .string(

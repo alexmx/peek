@@ -5,12 +5,6 @@ extension RunActions {
     /// Time after a step for the app to show its effect, as `action --verify` waits.
     private static let settleDelay: TimeInterval = 0.15
 
-    /// Most matches looked at for `alsoMatched`.
-    private static let matchLimit = 20
-
-    /// Longest the search for other matches goes on after the first, in seconds.
-    private static let otherMatchesTime: TimeInterval = 0.5
-
     /// Actions on the app `plan` names. The app is looked up once, so a run can't move on to
     /// another one with a similar name; its window is looked up each time, because a step can
     /// open a sheet or a new window. With a `window_id` it's always that window.
@@ -27,9 +21,7 @@ extension RunActions {
             -> [AccessibilityManager.ElementMatch] {
             do {
                 let window = try await AccessibilityManager.resolveWindow(pid: pid, windowID: frontWindow())
-                return try AccessibilityManager.findAll(
-                    in: window, filter: filter, limit: matchLimit, deadline: deadline, afterFirst: otherMatchesTime
-                )
+                return try AccessibilityManager.candidates(in: window, filter: filter, deadline: deadline)
             } catch PeekError.windowNotAccessible where windowID == nil {
                 // Closing, or just opened: not read, so not "nothing there". Waiting retries.
                 throw PeekError.elementNotResponding

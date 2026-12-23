@@ -193,7 +193,7 @@ struct StepRunnerTests {
         let app = FakeApp()
         app.show("Round 2", "Round 20")
         let report = try await run(app, #"{ "do": "expect", "title": "Round 2" }"#)
-        #expect(report.steps.first?.detail == #"Button "Round 2" (first of 2 matches; others: "Round 20")"#)
+        #expect(report.steps.first?.detail == #"Button "Round 2" (one of 2 matches; others: "Round 20")"#)
     }
 
     /// The first thing a reader takes in: did it pass, and if not, which step and why.

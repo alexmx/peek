@@ -475,6 +475,26 @@ enum AccessibilityManager {
         )
     }
 
+    /// Most matches `candidates` looks at.
+    static let candidateLimit = 20
+
+    /// Longest `candidates` goes on looking after the first match, in seconds.
+    static let candidateSearchTime: TimeInterval = 0.5
+
+    /// The elements an action on "the" match chooses from (`action`, a run's `press`): up to
+    /// `candidateLimit` matches, with an exact label first (`ElementFilter.exactFirst`). The
+    /// search goes on for at most `candidateSearchTime` after the first match.
+    static func candidates(
+        in element: AXUIElement,
+        filter: ElementFilter,
+        deadline: AXDeadline = AXDeadline()
+    ) throws -> [ElementMatch] {
+        let matches = try findAll(
+            in: element, filter: filter, limit: candidateLimit, deadline: deadline, afterFirst: candidateSearchTime
+        )
+        return filter.exactFirst(matches, node: \.node)
+    }
+
     private static func findAll(
         in element: AXUIElement,
         filter: ElementFilter,

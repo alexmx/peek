@@ -718,8 +718,9 @@ enum InteractionManager {
         focusRequiringActions.contains(AXBridge.stripAXPrefix(action))
     }
 
-    /// Perform an AX action on the first element matching the given filters, or on every
-    /// match when `all` is set. Returns the matched nodes; throws `elementNotFound` if none.
+    /// Perform an AX action on the element matching the given filters — an exact label
+    /// before the first partial one (`AccessibilityManager.candidates`) — or on every match
+    /// when `all` is set. Returns the matched nodes; throws `elementNotFound` if none.
     /// Auto-activates the target app only if the action is in `focusRequiringActions`.
     static func performAction(
         pid: pid_t,
@@ -731,7 +732,9 @@ enum InteractionManager {
         try PermissionManager.requireAccessibility()
 
         let window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
-        let matches = try AccessibilityManager.findAll(in: window, filter: filter, limit: all ? nil : 1)
+        let matches = all
+            ? try AccessibilityManager.findAll(in: window, filter: filter)
+            : try Array(AccessibilityManager.candidates(in: window, filter: filter).prefix(1))
 
         guard !matches.isEmpty else {
             throw PeekError.elementNotFound

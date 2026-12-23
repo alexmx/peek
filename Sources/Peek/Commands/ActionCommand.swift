@@ -28,7 +28,10 @@ struct ActionCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Filter by description (case-insensitive substring)")
     var desc: String?
 
-    @Flag(name: .long, help: "Perform the action on all matching elements (default: first match only)")
+    @Flag(
+        name: .long,
+        help: "Perform the action on all matching elements (default: one — an exact label before the first partial match)"
+    )
     var all: Bool = false
 
     @Option(

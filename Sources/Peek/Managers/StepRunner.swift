@@ -272,7 +272,7 @@ enum StepRunner {
         guard !found.alsoMatched.isEmpty else { return label(of: found.node) }
         let others = found.alsoMatched.prefix(3).map { "\"\(short($0))\"" }.joined(separator: ", ")
         let more = found.alsoMatched.count > 3 ? ", …" : ""
-        return "\(label(of: found.node)) (first of \(found.alsoMatched.count + 1) matches; others: \(others)\(more))"
+        return "\(label(of: found.node)) (one of \(found.alsoMatched.count + 1) matches; others: \(others)\(more))"
     }
 
     private static func label(of node: AXNode) -> String {
