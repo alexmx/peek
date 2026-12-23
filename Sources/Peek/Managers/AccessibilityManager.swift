@@ -97,13 +97,13 @@ enum AccessibilityManager {
 
     /// Run `fetch`; if it finds nothing — typically because the app is on another Space and
     /// its AX tree is inaccessible — activate the app and retry until 2s have passed. Returns
-    /// nil if the app isn't running or `fetch` never succeeds; throws `appNotResponding` if
-    /// the app doesn't answer accessibility requests.
+    /// nil if `fetch` never succeeds; throws `appNotResponding` if the app doesn't answer
+    /// accessibility requests, or `appQuit` if it's gone.
     ///
     /// Sync on purpose: a rare off-Space path; the common case returns on the first fetch
     /// without sleeping. Going async would ripple through the whole sync AX-read call graph.
-    private static func retryAfterActivating<T>(pid: pid_t, fetch: () throws -> T?) throws -> T? {
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return try? fetch() }
+    static func retryAfterActivating<T>(pid: pid_t, fetch: () throws -> T?) throws -> T? {
+        guard let app = AppManager.application(pid: pid) else { return try fetch() }
         return try retry(until: AXDeadline(limit: 2), activate: { app.activate() }, fetch: fetch)
     }
 
@@ -210,7 +210,7 @@ enum AccessibilityManager {
         windowID: CGWindowID?,
         deadline: AXDeadline
     ) throws -> AXNode? {
-        guard NSRunningApplication(processIdentifier: pid)?.isTerminated == false else {
+        guard AppManager.application(pid: pid)?.isTerminated == false else {
             throw PeekError.appQuit(pid)
         }
         try PermissionManager.requireAccessibility()

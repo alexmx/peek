@@ -164,7 +164,7 @@ enum AXBridge {
         while !isResponding(pid) {
             if hasExited(pid) { throw PeekError.appQuit(pid) }
             if silence.hasPassed {
-                let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "Unknown"
+                let name = AppManager.application(pid: pid)?.localizedName ?? "Unknown"
                 throw PeekError.appNotResponding(pid, name)
             }
             Delay.blockingMilliseconds(100)
@@ -176,10 +176,15 @@ enum AXBridge {
         return second
     }
 
-    /// Whether no process has this ID any more. Asks the kernel rather than NSWorkspace, which
-    /// doesn't know every process that owns elements.
+    /// Whether the process is gone, or a zombie: exited, but not yet waited for by whatever
+    /// launched it. Asks the kernel rather than NSWorkspace, which doesn't know every process
+    /// that owns elements.
     private static func hasExited(_ pid: pid_t) -> Bool {
-        kill(pid, 0) == -1 && errno == ESRCH
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var query = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&query, UInt32(query.count), &info, &size, nil, 0) == 0 else { return false }
+        return size == 0 || Int32(info.kp_proc.p_stat) == SZOMB
     }
 
     static func prewarm(pid: pid_t) {

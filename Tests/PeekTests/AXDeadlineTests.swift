@@ -141,6 +141,34 @@ struct AXDeadlineTests {
         #expect(error?.errorDescription == PeekError.appQuit(pid).errorDescription)
     }
 
+    /// An app its launcher hasn't waited for lingers as a zombie, which still has a process ID.
+    @Test
+    func anAppThatQuitButWasNotReapedCountsAsQuit() {
+        var pid: pid_t = 0
+        var arguments: [UnsafeMutablePointer<CChar>?] = [strdup("true"), nil]
+        defer { free(arguments[0]) }
+        #expect(posix_spawn(&pid, "/usr/bin/true", nil, nil, &arguments, nil) == 0)
+        var info = siginfo_t()
+        #expect(waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == 0) // Exited, left unreaped.
+        defer { waitpid(pid, nil, 0) }
+        let error = peekError {
+            _ = try AXBridge.answer(from: pid, patience: 0.2, isResponding: { _ in false }, { .cannotComplete })
+        }
+        #expect(error?.errorDescription == PeekError.appQuit(pid).errorDescription)
+    }
+
+    /// Not turned into "found nothing", which callers report as a missing menu bar or window.
+    @Test
+    func aFetchFromAnAppThatQuitSaysSo() throws {
+        let process = try Process.run(URL(filePath: "/usr/bin/true"), arguments: [])
+        process.waitUntilExit()
+        let pid = process.processIdentifier
+        let error = peekError {
+            let _: Int? = try AccessibilityManager.retryAfterActivating(pid: pid) { throw PeekError.appQuit(pid) }
+        }
+        #expect(error?.errorDescription == PeekError.appQuit(pid).errorDescription)
+    }
+
     @Test
     func readThatStaysUnansweredInARespondingAppBlamesTheElement() {
         #expect(isElementNotResponding(peekError {
@@ -165,9 +193,10 @@ struct AXDeadlineTests {
         let reader = AXReader(target: 2)
         #expect(try reader.read(helper, otherwise: "unknown") { _ in throw PeekError.appQuit(1) } == "unknown")
         #expect(reader.skippedAny)
-        #expect(throws: PeekError.self) {
-            try AXReader(target: 1).read(helper, otherwise: "unknown") { _ in throw PeekError.appQuit(1) }
+        let error = peekError {
+            _ = try AXReader(target: 1).read(helper, otherwise: "unknown") { _ in throw PeekError.appQuit(1) }
         }
+        #expect(error?.errorDescription == PeekError.appQuit(1).errorDescription)
     }
 
     /// One frozen status-bar app must not stop a walk through MenuBarAgent, nor cost a wait
