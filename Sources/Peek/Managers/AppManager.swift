@@ -72,13 +72,52 @@ enum AppManager {
             ?? apps.first { $0.bundleID?.localizedCaseInsensitiveContains(query) == true }
     }
 
-    /// The running apps and their windows, as `peek apps` and peek_apps list them: names
-    /// containing `name` when given, plus window-owning accessory apps with `includePanels`.
-    static func listApps(named name: String? = nil, includePanels: Bool) async throws -> [AppEntry] {
+    /// What `peek apps` and peek_apps report.
+    struct Listing {
+        let apps: [AppEntry]
+        /// Set when `apps` is empty although an app with the given name is running.
+        let note: String?
+    }
+
+    /// The running apps and their windows, as `peek apps` and peek_apps list them.
+    static func listing(named name: String? = nil, includePanels: Bool) async throws -> Listing {
         let windows = try await WindowManager.listWindows(includePanels: includePanels)
-        let entries = await listApps(runningApps(), windows: windows, includeWindowOwners: includePanels)
-        guard let name else { return entries }
-        return entries.filter { $0.name.localizedCaseInsensitiveContains(name) }
+        return await listing(
+            runningApps(),
+            windows: windows,
+            named: name,
+            includePanels: includePanels,
+            panelOwners: WindowManager.windowOwnerPIDs()
+        )
+    }
+
+    /// `apps` with their `windows`, limited to names containing `name` when given. Accessory
+    /// apps owning one of `windows` are listed with `includePanels`, and also when named: a
+    /// menu-bar app can have a normal window open. `panelOwners` are the apps owning a window
+    /// of any kind, which decides what the note suggests.
+    static func listing(
+        _ apps: [RunningApp],
+        windows: [WindowInfo],
+        named name: String?,
+        includePanels: Bool = false,
+        panelOwners: Set<pid_t> = []
+    ) -> Listing {
+        guard let name else {
+            return Listing(apps: listApps(apps, windows: windows, includeWindowOwners: includePanels), note: nil)
+        }
+        let named = apps.filter { $0.name?.localizedCaseInsensitiveContains(name) == true }
+        let entries = listApps(named, windows: windows, includeWindowOwners: true)
+        guard entries.isEmpty, let app = bestMatch(name, in: named, windowOwners: panelOwners) else {
+            return Listing(apps: entries, note: nil)
+        }
+        let running = "\(app.name ?? name) (\(app.pid)) is running but has no "
+        let note = if !includePanels, panelOwners.contains(app.pid) {
+            running + "standard windows, only panels, status items or small windows. "
+                + "List them with --include-panels (include_panels in MCP)."
+        } else {
+            running + "windows."
+        }
+        return Listing(apps: [], note: note)
     }
 
     /// The regular apps among `apps`, each with its windows from `windows`, sorted by name.

@@ -524,9 +524,11 @@ enum PeekTools {
 
     static let apps = MCPTool(
         name: "peek_apps",
-        description: "List running apps and their windows with IDs and frames. Pass `app=X` when known — no-arg form lists every running app and is for discovery only. If peek_launch with wait_for_window=true was just called, the windowID/title are in its result — skip this call. Off-screen windows (minimized, on another Space) are listed too, with isOnScreen=false; peek_activate brings them forward. Menu-bar panels / status items are invisible by default; include_panels=true to list them (e.g. to capture a MenuBarExtra panel by window ID)."
+        description: "List running apps and their windows with IDs and frames. Pass `app=X` when known — no-arg form lists every running app and is for discovery only. If peek_launch with wait_for_window=true was just called, the windowID/title are in its result — skip this call. Off-screen windows (minimized, on another Space) are listed too, with isOnScreen=false; peek_activate brings them forward. An app without a Dock icon is listed only when named with `app` and it has a normal window. Menu-bar panels / status items are invisible by default; include_panels=true to list them (e.g. to capture a MenuBarExtra panel by window ID)."
     ) { (args: AppsArgs) in
-        try await json(AppManager.listApps(named: args.app, includePanels: args.include_panels ?? false))
+        let listing = try await AppManager.listing(named: args.app, includePanels: args.include_panels ?? false)
+        guard let note = listing.note else { return try json(listing.apps) }
+        return try .content([.text(jsonText(listing.apps)), .text(note)])
     }
 
     static let tree = MCPTool(

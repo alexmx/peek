@@ -50,6 +50,41 @@ struct AppManagerTests {
     }
 
     @Test
+    func namingAnAccessoryAppListsItsNormalWindow() {
+        let listing = AppManager.listing([regularApp, accessoryApp], windows: [window(pid: 20)], named: "agent")
+        #expect(listing.apps.map(\.pid) == [20])
+        #expect(listing.note == nil)
+    }
+
+    @Test
+    func namingAnAppWithOnlyPanelsPointsAtIncludePanels() {
+        let apps = [regularApp, accessoryApp]
+        let panel = window(pid: 20, layer: 101)
+        let listing = AppManager.listing(apps, windows: [], named: "agent", panelOwners: [20])
+        #expect(listing.apps.isEmpty)
+        #expect(listing.note?.contains("Agent (20)") == true)
+        #expect(listing.note?.contains("--include-panels") == true)
+
+        let withPanels = AppManager.listing(apps, windows: [panel], named: "agent", includePanels: true)
+        #expect(withPanels.apps.map(\.pid) == [20])
+        #expect(withPanels.note == nil)
+    }
+
+    @Test
+    func namingAWindowlessAccessoryAppSaysItIsRunning() {
+        let listing = AppManager.listing([regularApp, accessoryApp], windows: [], named: "agent")
+        #expect(listing.apps.isEmpty)
+        #expect(listing.note?.contains("Agent (20)") == true)
+        #expect(listing.note?.contains("--include-panels") == false)
+    }
+
+    @Test
+    func namingNoRunningAppLeavesNoNote() {
+        let listing = AppManager.listing([regularApp, accessoryApp], windows: [window(pid: 20)], named: "zzz")
+        #expect(listing.apps.isEmpty && listing.note == nil)
+    }
+
+    @Test
     func listAppsCarriesActiveAndHiddenState() throws {
         let app = AppManager.RunningApp(
             pid: 10,

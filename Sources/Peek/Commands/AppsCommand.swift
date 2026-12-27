@@ -21,15 +21,20 @@ struct AppsCommand: AsyncParsableCommand {
     var format: OutputFormat = .default
 
     func run() async throws {
-        let apps = try await AppManager.listApps(named: app, includePanels: includePanels)
-        try emit(apps, as: format) {
-            printAppList(apps)
+        let listing = try await AppManager.listing(named: app, includePanels: includePanels)
+        try emit(listing.apps, as: format) {
+            printAppList(listing)
+        }
+        // JSON and TOON output is only the list, so the note goes beside it.
+        if format != .default, let note = listing.note {
+            FileHandle.standardError.write(Data("\(note)\n".utf8))
         }
     }
 
-    private func printAppList(_ apps: [AppEntry]) {
+    private func printAppList(_ listing: AppManager.Listing) {
+        let apps = listing.apps
         if apps.isEmpty {
-            print("No applications found.")
+            print(listing.note ?? "No applications found.")
             return
         }
 

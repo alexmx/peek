@@ -45,7 +45,7 @@ For coordinate ops (`click`/`drag`/`scroll`) with a target set, peek verifies th
 
 `--app NAME` filters. Always pass it when you know the name (no-arg form lists every running app).
 
-`--include-panels` adds non-standard windows — menu-bar panels, status items, small utility windows — and the accessory apps that own them (menu-bar apps are otherwise invisible here). Each window gets a `layer`: 0 = normal, 25 = status item, 101 = menu/panel. Use it to get the window ID of a MenuBarExtra panel for `peek capture`.
+`--include-panels` adds non-standard windows — menu-bar panels, status items, small utility windows — and the accessory apps that own them (menu-bar apps are otherwise listed only when named with `--app` and they have a normal window open). Each window gets a `layer`: 0 = normal, 25 = status item, 101 = menu/panel. Use it to get the window ID of a MenuBarExtra panel for `peek capture`.
 
 ### `peek tree` — accessibility tree
 

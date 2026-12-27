@@ -82,7 +82,7 @@ Sheets, including an alert on a sheet, are reachable by their own window ID and 
 Coordinate commands (`click`/`drag`/`scroll`) with a target verify the point lands on that app/window — asking AppKit which window a click there would go to (`windowReceivingClick`), so a floating panel counts and the Dock's click-through overlay doesn't — raising an occluded target window, or erroring (`coordinateOffTarget`) when the coordinates are stale or over another window. For `drag` only the start point is checked: the press decides what's dragged, and the drop may land anywhere (a window moved or resized outward, a drop onto another app). This guards both the CLI and MCP paths.
 
 ### Discovery
-- **apps** — List running apps and windows, off-screen ones (minimized, other Space) included with `isOnScreen` false — CLI and MCP alike. `--app` to filter by name. `--include-panels` adds non-standard windows (menu-bar panels, status items, small utility windows) and the accessory apps owning them, with a per-window `layer` (0 = normal, 25 = status item, 101 = menu/panel).
+- **apps** — List running apps and windows, off-screen ones (minimized, other Space) included with `isOnScreen` false — CLI and MCP alike. `--app` to filter by name; it also lists a matching app without a Dock icon that has a normal window, and when the app is running with none to list, a note says so (on stderr with JSON/TOON, a second text block in MCP). `--include-panels` adds non-standard windows (menu-bar panels, status items, small utility windows) and the accessory apps owning them, with a per-window `layer` (0 = normal, 25 = status item, 101 = menu/panel).
 
 ### Inspection
 - **tree** — Accessibility tree of a window. `--depth` to limit traversal (CLI default: full tree; MCP default: 5).
