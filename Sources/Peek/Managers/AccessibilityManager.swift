@@ -461,17 +461,20 @@ enum AccessibilityManager {
     /// DFS for elements matching `filter`, stopping after `limit` matches.
     /// Throws `timeout` past `deadline`. With `afterFirst`, the search for more matches stops
     /// that many seconds after the first, and running out of time returns what it found:
-    /// looking for others must not lose the one the caller is after.
+    /// looking for others must not lose the one the caller is after. Matches come in tree
+    /// order; `frontSheetFirst` puts those on a sheet before those in the window or sheet under it.
     static func findAll(
         in element: AXUIElement,
         filter: ElementFilter,
         limit: Int? = nil,
         deadline: AXDeadline = AXDeadline(),
-        afterFirst: TimeInterval? = nil
+        afterFirst: TimeInterval? = nil,
+        frontSheetFirst: Bool = false
     ) throws -> [ElementMatch] {
         try findAll(
             in: element, filter: filter, limit: limit,
-            reader: AXReader(root: element, deadline: deadline), afterFirst: afterFirst
+            reader: AXReader(root: element, deadline: deadline), afterFirst: afterFirst,
+            frontSheetFirst: frontSheetFirst
         )
     }
 
@@ -482,8 +485,8 @@ enum AccessibilityManager {
     private static let candidateSearchTime: TimeInterval = 0.5
 
     /// The elements a command acting on "the" match chooses from (`action`, `text`, a run's
-    /// steps): up to `candidateLimit` matches in tree order, except that the first exact one
-    /// (`ElementFilter.isExact`) comes first. The search goes on for at most
+    /// steps): up to `candidateLimit` matches, those on a sheet before those under it, except
+    /// that the first exact one (`ElementFilter.isExact`) comes first. The search goes on for at most
     /// `candidateSearchTime` after the first match.
     static func candidates(
         in element: AXUIElement,
@@ -491,7 +494,8 @@ enum AccessibilityManager {
         deadline: AXDeadline = AXDeadline()
     ) throws -> [ElementMatch] {
         var matches = try findAll(
-            in: element, filter: filter, limit: candidateLimit, deadline: deadline, afterFirst: candidateSearchTime
+            in: element, filter: filter, limit: candidateLimit, deadline: deadline,
+            afterFirst: candidateSearchTime, frontSheetFirst: true
         )
         if let exact = matches.firstIndex(where: { filter.isExact($0.node) }) {
             matches.insert(matches.remove(at: exact), at: 0)
@@ -504,7 +508,8 @@ enum AccessibilityManager {
         filter: ElementFilter,
         limit: Int?,
         reader: AXReader,
-        afterFirst: TimeInterval? = nil
+        afterFirst: TimeInterval? = nil,
+        frontSheetFirst: Bool = false
     ) throws -> [ElementMatch] {
         var results: [ElementMatch] = []
         var walk = Walk(root: element, reader: reader)
@@ -516,6 +521,7 @@ enum AccessibilityManager {
                 filter: filter,
                 limit: limit,
                 depth: 0,
+                frontSheetFirst: frontSheetFirst,
                 walk: &walk,
                 results: &results
             )
@@ -527,12 +533,15 @@ enum AccessibilityManager {
 
     // MARK: - Private Search
 
+    /// `frontSheetFirst` is set only for elements that can have sheets attached, the root and
+    /// its sheets, so no other element's children are asked whether they are one.
     private static func searchAll(
         in element: AXUIElement,
         correction: TouchHost.FrameCorrection?,
         filter: ElementFilter,
         limit: Int?,
         depth: Int,
+        frontSheetFirst: Bool,
         walk: inout Walk,
         results: inout [ElementMatch]
     ) throws {
@@ -547,10 +556,14 @@ enum AccessibilityManager {
         }
 
         let children = try walk.children(of: element, correction: correction)
-        for child in children.elements where walk.enter(child) {
+        let reader = walk.reader
+        let (sheets, content) = frontSheetFirst
+            ? try splitSheets(children.elements) { try reader.matches($0, ElementFilter(role: "Sheet")) }
+            : ([], children.elements)
+        for (index, child) in (sheets + content).enumerated() where walk.enter(child) {
             try searchAll(
                 in: child, correction: children.correction, filter: filter, limit: limit,
-                depth: depth + 1, walk: &walk, results: &results
+                depth: depth + 1, frontSheetFirst: index < sheets.count, walk: &walk, results: &results
             )
             if let limit, results.count >= limit { return }
         }
@@ -603,19 +616,34 @@ enum AccessibilityManager {
         }
     }
 
+    // MARK: - Sheets
+
+    /// An element's children as its sheets, front one first, and the rest. Sheets draw over
+    /// their parent's content but come after it among its children, the last attached last.
+    static func splitSheets<Element>(
+        _ children: [Element],
+        isSheet: (Element) throws -> Bool
+    ) rethrows -> (sheets: [Element], content: [Element]) {
+        var sheets: [Element] = []
+        var content: [Element] = []
+        for child in children {
+            if try isSheet(child) { sheets.append(child) } else { content.append(child) }
+        }
+        return (sheets.reversed(), content)
+    }
+
     // MARK: - Hit Testing
 
-    /// Find the deepest node containing the given point. Sheets draw over their parent's
-    /// content but come after it among its children, so they're tried first, the last
-    /// attached first.
+    /// Find the deepest node containing the given point, trying sheets before the content
+    /// they cover.
     static func deepestNode(in node: AXNode, x: Int, y: Int) -> AXNode? {
         guard let f = node.frame,
               x >= f.x, x < f.x + f.width,
               y >= f.y, y < f.y + f.height
         else { return nil }
 
-        let sheets = node.children.filter { $0.role == "Sheet" }
-        for child in sheets.reversed() + node.children.filter({ $0.role != "Sheet" }) {
+        let (sheets, content) = splitSheets(node.children) { $0.role == "Sheet" }
+        for child in sheets + content {
             if let deeper = deepestNode(in: child, x: x, y: y) {
                 return deeper
             }

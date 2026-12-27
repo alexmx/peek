@@ -357,6 +357,49 @@ def two_targets_are_rejected(smoke):
     check(presses(log) == 0, "a step ran")
 
 
+def the_front_sheet_wins_among_equal_labels(smoke):
+    """The window, the sheet on it and the alert on that sheet each have a "Choose…" button.
+    With the window's own ID as the target, `action` and a run must press the frontmost one."""
+    pid, log = smoke.launch()
+    listed = subprocess.run([smoke.peek, "apps", "--format", "json"], capture_output=True, text=True)
+    window = [w["windowID"] for app in json.loads(listed.stdout) if app["pid"] == pid for w in app["windows"]]
+    check(len(window) == 1, "expected one window: %s" % window)
+
+    def action():
+        result = subprocess.run(
+            [smoke.peek, "action", str(window[0]), "--do", "Press", "--title", "Choose…"],
+            capture_output=True, text=True,
+        )
+        check(result.returncode == 0, "action failed: " + result.stderr.strip())
+
+    def check_chosen(*expected):
+        chosen = []
+        for _ in range(20):  # an alert's handler runs after the press returns
+            chosen = [line for line in read_lines(log) if line.startswith("chose ")]
+            if len(chosen) >= len(expected):
+                break
+            time.sleep(0.1)
+        check(chosen == ["chose " + place for place in expected], "pressed: %s" % chosen)
+
+    action()
+    check_chosen("window")
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Sheet"), expect(role="Button", title="Remove Item…")
+    ]})
+    check(code == 0, "the sheet didn't open", report)
+    action()
+    check_chosen("window", "sheet")
+    code, report, _ = smoke.run({"window_id": window[0], "steps": [press("Choose…")]})
+    check(code == 0, "the run failed", report)
+    check_chosen("window", "sheet", "sheet")
+    code, report, _ = smoke.run({"window_id": window[0], "steps": [
+        press("Remove Item…"), expect(role="Button", title="Cancel")
+    ]})
+    check(code == 0, "the alert didn't open", report)
+    action()
+    check_chosen("window", "sheet", "sheet", "alert")
+
+
 def mcp_returns_captures_and_failures_inline(smoke):
     pid, log = smoke.launch()
     mcp = MCP(smoke.peek)
@@ -650,6 +693,7 @@ SCENARIOS = [
     hidden_status_items_say_so,
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
+    the_front_sheet_wins_among_equal_labels,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,
 ]

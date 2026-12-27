@@ -171,7 +171,7 @@ Spotlight on macOS 27 is a panel of `Siri AI.app` (`com.apple.campo`), not a Spo
     { "do": "capture", "output": "result.png" } ] }
 ```
 
-The target is exactly one of `app`, `pid` or `window_id`. Elements are matched by `role`, `title`, `value` and `desc`, as in `find`; when several match, an exact label wins over an earlier partial one. Every step that names an element waits for it (`timeout` in seconds, default 2).
+The target is exactly one of `app`, `pid` or `window_id`. Elements are matched by `role`, `title`, `value` and `desc`, as in `find`; when several match, an exact label wins over an earlier partial one, and among equal matches one on an open sheet wins over the content under it. Every step that names an element waits for it (`timeout` in seconds, default 2).
 
 | Step | Does | Fields |
 |---|---|---|

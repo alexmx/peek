@@ -4,7 +4,8 @@ import AppKit
 // menus, so a keystroke that reaches it by mistake can't close or quit anything.
 //
 // Usage: SmokeApp <log file>. The log gets "pid <n>" at launch, "pressed <n>" per press of
-// Count, "removed" when the sheet's alert is confirmed and "key <characters>" per key pressed,
+// Count, "removed" when the sheet's alert is confirmed, "chose <window|sheet|alert>" per press of
+// the "Choose…" button there and "key <characters>" per key pressed,
 // so the script can tell what actually happened.
 
 @MainActor
@@ -39,6 +40,10 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         for (index, (title, action)) in buttons.enumerated() {
             add(title, y: 410 - index * 36, action)
         }
+
+        let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseInWindow))
+        choose.frame = NSRect(x: 240, y: 20, width: 160, height: 26)
+        window.contentView?.addSubview(choose)
 
         status.frame = NSRect(x: 240, y: 410, width: 160, height: 24)
         field.frame = NSRect(x: 240, y: 370, width: 160, height: 24)
@@ -145,6 +150,7 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
 
     /// Opens a sheet whose "Remove Item…" button opens an alert sheet on it: an alert in a sheet,
     /// as an edit sheet asks to confirm a removal. The sheet's button also contains "Remove".
+    /// The window, the sheet and the alert each have a "Choose…" button.
     @objc private func openSheet() {
         let sheet = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 200), styleMask: [.titled], backing: .buffered,
@@ -153,8 +159,19 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         let remove = NSButton(title: "Remove Item…", target: self, action: #selector(confirmRemoval))
         remove.frame = NSRect(x: 20, y: 20, width: 150, height: 26)
         sheet.contentView?.addSubview(remove)
+        let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseInSheet))
+        choose.frame = NSRect(x: 190, y: 20, width: 150, height: 26)
+        sheet.contentView?.addSubview(choose)
         self.sheet = sheet
         window.beginSheet(sheet)
+    }
+
+    @objc private func chooseInWindow() {
+        write("chose window")
+    }
+
+    @objc private func chooseInSheet() {
+        write("chose sheet")
     }
 
     @objc private func confirmRemoval() {
@@ -163,7 +180,9 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         alert.messageText = "Remove the item?"
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Choose…")
         alert.beginSheetModal(for: sheet) { response in
+            if response == .alertThirdButtonReturn { self.write("chose alert") }
             guard response == .alertFirstButtonReturn else { return }
             self.write("removed")
             self.window.endSheet(sheet)

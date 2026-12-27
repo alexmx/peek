@@ -564,7 +564,7 @@ enum PeekTools {
 
     static let text = MCPTool(
         name: "peek_text",
-        description: "Read full text content from the element matching role/title/value/description (an exact label before the first partial match). Reads parameterized AXStringForRange, so it returns text that peek_find/peek_tree show as empty or truncated (SwiftUI/NavigableStaticText). Returns {length, offset, text, truncated, bounds?, selection?}; page large text by advancing offset. Set bounds=true with a small offset/length to also get the screen rect of that range for peek_click/peek_drag. Set selection=true to also get the live caret/selection range. Pass substring=\"word\" to locate text by content (with bounds for a clickable rect) instead of by offset."
+        description: "Read full text content from the element matching role/title/value/description (an exact label before the first partial match; among equal ones, an open sheet's before the content under it). Reads parameterized AXStringForRange, so it returns text that peek_find/peek_tree show as empty or truncated (SwiftUI/NavigableStaticText). Returns {length, offset, text, truncated, bounds?, selection?}; page large text by advancing offset. Set bounds=true with a small offset/length to also get the screen rect of that range for peek_click/peek_drag. Set selection=true to also get the live caret/selection range. Pass substring=\"word\" to locate text by content (with bounds for a clickable rect) instead of by offset."
     ) { (args: TextArgs) in
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
         let result = try AccessibilityManager.readText(
@@ -693,7 +693,7 @@ enum PeekTools {
 
     static let action = MCPTool(
         name: "peek_action",
-        description: "Find an element by role/title/desc and act on it in one call — an exact title/value/desc wins over an earlier partial match (title='Remove' presses 'Remove', not 'Remove check…'). Actions: Press (buttons, checkboxes, items in an ALREADY-OPEN menu — for the menu BAR use peek_menu click, and for menu bar ICONS (status items) peek_menu extras=true with click), Confirm (text fields), ShowMenu (rare; try Press first and read unsupportedAction errors), Increment/Decrement (sliders), Select (rows/items in NSOutlineView/NSTableView/source lists that expose no Press — sets AXSelected; use this instead of coordinate clicks for sidebar/list selection, and verify='diff' to confirm). For shortcuts (⌘S, ⌘W, Esc, F-keys), prefer peek_key. Verification: default to verify='diff' for 'did this update?' checks — much smaller than verify='tree'. Bump delay for apps that lazy-paint values."
+        description: "Find an element by role/title/desc and act on it in one call — an exact title/value/desc wins over an earlier partial match (title='Remove' presses 'Remove', not 'Remove check…'), and among equal matches one on an open sheet wins over the content under it. Actions: Press (buttons, checkboxes, items in an ALREADY-OPEN menu — for the menu BAR use peek_menu click, and for menu bar ICONS (status items) peek_menu extras=true with click), Confirm (text fields), ShowMenu (rare; try Press first and read unsupportedAction errors), Increment/Decrement (sliders), Select (rows/items in NSOutlineView/NSTableView/source lists that expose no Press — sets AXSelected; use this instead of coordinate clicks for sidebar/list selection, and verify='diff' to confirm). For shortcuts (⌘S, ⌘W, Esc, F-keys), prefer peek_key. Verification: default to verify='diff' for 'did this update?' checks — much smaller than verify='tree'. Bump delay for apps that lazy-paint values."
     ) { (args: ActionArgs) in
         let settleDelay = args.delay ?? 0.15
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
@@ -845,7 +845,7 @@ enum PeekTools {
                         enum: RunStep.Kind.allCases.map(\.rawValue)
                     ),
                     "role": .string(
-                        "Element filter: role, exact (e.g. Button). Filters apply to expect, press, click, scroll; when several elements match, an exact label wins over an earlier partial one"
+                        "Element filter: role, exact (e.g. Button). Filters apply to expect, press, click, scroll; when several elements match, an exact label wins over an earlier partial one, then an open sheet's element over the content under it"
                     ),
                     "title": .string("Element filter: title or description (case-insensitive substring)"),
                     "value": .string("Element filter: value (case-insensitive substring)"),

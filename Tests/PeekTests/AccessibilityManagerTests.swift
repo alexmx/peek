@@ -284,6 +284,13 @@ struct AccessibilityManagerTests {
         #expect(result?.title == "Input")
     }
 
+    @Test
+    func sheetsComeBeforeTheContentTheyCoverFrontOneFirst() {
+        let split = AccessibilityManager.splitSheets(["button", "sheet 1", "list", "sheet 2"]) { $0.hasPrefix("sheet") }
+        #expect(split.sheets == ["sheet 2", "sheet 1"])
+        #expect(split.content == ["button", "list"])
+    }
+
     /// A sheet draws over the window's content but comes after it among the window's
     /// children: on Ark, a hit-test on an alert's button found the content underneath.
     @Test

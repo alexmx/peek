@@ -34,7 +34,7 @@ struct ActionCommand: AsyncParsableCommand {
 
     @Flag(
         name: .long,
-        help: "Perform the action on all matching elements (default: one — an exact label before the first partial match)"
+        help: "Perform the action on all matching elements (default: one — an exact label before the first partial match, then one on an open sheet before the content under it)"
     )
     var all: Bool = false
 
