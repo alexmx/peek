@@ -5,7 +5,11 @@ import Foundation
 struct ActionCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "action",
-        abstract: "Perform an accessibility action on a UI element"
+        abstract: "Perform an accessibility action on a UI element",
+        discussion: """
+        For the menu bar use `peek menu --click <item>`, and for menu bar icons (status items) \
+        `peek menu --extras --click <icon>`.
+        """
     )
 
     @OptionGroup var target: WindowTarget
