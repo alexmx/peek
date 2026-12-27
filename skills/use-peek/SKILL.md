@@ -27,7 +27,7 @@ peek action --app Calculator --do Press --role Button --title 5 --verify diff
 - **Act+verify** in one call: `peek action --verify diff` returns just the delta — usually 10x smaller than `--verify tree`.
 - **Known sequence**: once you know the labels, `peek run` does all the steps in one call, see below.
 - **Shortcuts** (⌘S, Esc, arrows, F-keys): use `peek key`, not menu navigation.
-- **Menu items**: `peek menu --click "Save"` for menu BAR; `peek action --do Press` only works for items in an already-open menu.
+- **Menu items**: `peek menu --click "Save"` for menu BAR, `peek menu --extras --click "Name"` for menu bar icons (status items); `peek action --do Press` only works for items in an already-open menu.
 
 ## Window targeting
 
@@ -87,7 +87,7 @@ Actions:
 
 Verification: `--verify diff` (default delay 0.15s) returns just what changed — the recommended check for "did this update?". `--verify tree` returns the full post-action tree. `--depth N` and `--delay N` tune the snapshot; bump delay for apps that lazy-paint values.
 
-For menu BAR items, use `peek menu --click` instead.
+For menu BAR items, use `peek menu --click` instead; for menu bar icons (status items), `peek menu --extras --click`.
 
 ### `peek menu` — read or click menu items
 
