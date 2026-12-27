@@ -44,23 +44,43 @@ enum AccessibilityManager {
     }
 
     /// An app's top-level status items (NSStatusItem / SwiftUI MenuBarExtra), activating if
-    /// needed. Normally the children of the "extras" menu bar on its AXApplication. On
-    /// macOS 27 an app whose item has no extras bar of its own is still reachable through
-    /// MenuBarAgent — see `hostedStatusItems`. Throws `noExtrasMenuBar` when neither turns
-    /// anything up.
+    /// needed: the children of the "extras" menu bar on its AXApplication, then those only
+    /// MenuBarAgent has. On macOS 27 the app's own bar holds just the items that are showing,
+    /// and is missing when none is — see `hostedStatusItems`. Throws `noExtrasMenuBar` when
+    /// neither turns anything up.
     static func statusItems(pid: pid_t) throws -> [AXUIElement] {
         try PermissionManager.requireAccessibility()
 
         let app = AXBridge.application(pid: pid)
         let items: [AXUIElement]? = try retryAfterActivating(pid: pid) {
             if let bar = try AXBridge.elementAttribute(kAXExtrasMenuBarAttribute, of: app) {
-                return try AXBridge.children(of: bar) ?? []
+                let own = try AXBridge.children(of: bar) ?? []
+                // The app's own items must stay usable when MenuBarAgent doesn't answer.
+                let hosted = (try? hostedStatusItems(pid: pid)) ?? []
+                let reader = AXReader(target: pid)
+                return try mergeStatusItems(own: own, hosted: hosted) { try reader.node(of: $0).frame }
             }
             let hosted = try hostedStatusItems(pid: pid)
             return hosted.isEmpty ? nil : hosted
         }
         guard let items else { throw PeekError.noExtrasMenuBar(pid) }
         return items
+    }
+
+    /// `own` followed by the `hosted` items that aren't one of them. An item in both has a
+    /// different element in each, at the same position; the app's own is kept, because its
+    /// opened menu can be read. Hidden items share a position, but none of `own` is there.
+    static func mergeStatusItems<Item>(
+        own: [Item],
+        hosted: [Item],
+        frame: (Item) throws -> AXNode.FrameInfo?
+    ) rethrows -> [Item] {
+        guard !hosted.isEmpty else { return own }
+        let taken = try own.compactMap(frame)
+        return try own + hosted.filter { item in
+            guard let place = try frame(item) else { return true }
+            return !taken.contains { $0.x == place.x && $0.y == place.y }
+        }
     }
 
     private static let menuBarAgentBundleID = "com.apple.MenuBarAgent"

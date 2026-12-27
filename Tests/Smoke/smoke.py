@@ -594,8 +594,9 @@ def clicks_see_a_floating_panel(smoke):
 
 
 def hidden_status_items_say_so(smoke):
-    """More icons than fit: macOS gives the hidden ones a position that isn't theirs."""
-    pid, _ = smoke.launch_panel(items=40)
+    """More icons than fit: macOS gives the hidden ones a position that isn't theirs, and once
+    one is showing, only MenuBarAgent has the hidden ones. Clicking a hidden one works."""
+    pid, log = smoke.launch_panel(items=40)
     time.sleep(1.5)  # for the menu bar to lay them out
     listing = subprocess.run([smoke.peek, "menu", "--pid", str(pid), "--extras", "--format", "json"],
                              capture_output=True, text=True)
@@ -607,6 +608,16 @@ def hidden_status_items_say_so(smoke):
     check(len(hidden) + len(shown) == len(items), "an item without visible", items[:3])
     places = [(i["frame"]["x"], i["frame"]["y"]) for i in shown]
     check(len(places) == len(set(places)), "visible items share a position", shown)
+    titles = [i["title"] for i in items]
+    check(len(titles) == len(set(titles)), "an item is listed twice: %s" % titles)
+    clicked = subprocess.run([smoke.peek, "menu", "--pid", str(pid), "--extras", "--click", hidden[0]["title"]],
+                             capture_output=True, text=True)
+    check(clicked.returncode == 0, "click failed: " + clicked.stderr.strip())
+    for _ in range(20):  # the app opens its panel after the press returns
+        if any(line.startswith("window ") for line in read_lines(log)):
+            break
+        time.sleep(0.1)
+    check(any(line.startswith("window ") for line in read_lines(log)), "the hidden item wasn't clicked")
 
 
 def key_and_type_name_the_receiver(smoke):

@@ -284,6 +284,21 @@ struct AccessibilityManagerTests {
         #expect(result?.title == "Input")
     }
 
+    /// macOS 27: P4 is showing, so the app's own bar has it alone; MenuBarAgent has them all,
+    /// the hidden ones at one shared position.
+    @Test
+    func hiddenStatusItemsAreAddedToTheAppsOwn() {
+        let places = ["own P4": 1080, "P1": 965, "P2": 965, "P4": 1080]
+        func merge(own: [String], hosted: [String]) -> [String] {
+            AccessibilityManager.mergeStatusItems(own: own, hosted: hosted) { item in
+                places[item].map { AXNode.FrameInfo(x: $0, y: 4, width: 26, height: 24) }
+            }
+        }
+        #expect(merge(own: ["own P4"], hosted: ["P2", "P1", "P4"]) == ["own P4", "P2", "P1"])
+        #expect(merge(own: ["own P4"], hosted: []) == ["own P4"])
+        #expect(merge(own: ["own P4"], hosted: ["no frame"]) == ["own P4", "no frame"])
+    }
+
     @Test
     func sheetsComeBeforeTheContentTheyCoverFrontOneFirst() {
         let split = AccessibilityManager.splitSheets(["button", "sheet 1", "list", "sheet 2"]) { $0.hasPrefix("sheet") }
