@@ -402,6 +402,63 @@ def the_front_sheet_wins_among_equal_labels(smoke):
     check_chosen("window", "sheet", "sheet", "alert")
 
 
+def clicks_by_window_id_reach_its_sheets(smoke):
+    """A sheet, and an alert on it, are part of their window: a click given the window's ID must
+    reach them. A click given another window's ID must be refused there, naming both windows."""
+    pid, log = smoke.launch()
+    peek = lambda *command: subprocess.run([smoke.peek, *command], capture_output=True, text=True)
+
+    def windows():
+        listed = json.loads(peek("apps", "--app", "SmokeApp", "--format", "json").stdout)
+        return {w["title"]: str(w["windowID"]) for app in listed if app["pid"] == pid for w in app["windows"]}
+
+    def frames(*search):
+        found = peek("find", main, *search, "--format", "json")
+        check(found.returncode == 0, "find failed: " + found.stderr)
+        return [node["frame"] for node in json.loads(found.stdout)]
+
+    def click_choose(place):
+        """Click the "Choose…" button in the front sheet."""
+        sheet = frames("--role", "Sheet")[-1]
+        button = [f for f in frames("--role", "Button", "--title", "Choose…")
+                  if sheet["x"] <= f["x"] and f["x"] + f["width"] <= sheet["x"] + sheet["width"]
+                  and sheet["y"] <= f["y"] and f["y"] + f["height"] <= sheet["y"] + sheet["height"]]
+        check(len(button) == 1, "%s: buttons in the front sheet: %s" % (place, button))
+        x, y = button[0]["x"] + button[0]["width"] // 2, button[0]["y"] + button[0]["height"] // 2
+        clicked = peek("click", main, "--x", str(x), "--y", str(y))
+        check(clicked.returncode == 0, "refused on the %s: %s" % (place, clicked.stderr.strip()))
+        for _ in range(20):  # the app handles the click after peek returns
+            if "chose " + place in read_lines(log):
+                return
+            time.sleep(0.1)
+        check(False, "the %s didn't get the click: %s" % (place, read_lines(log)))
+
+    main = windows()["SmokeApp"]
+    code, report, _ = smoke.run({"window_id": int(main), "steps": [press("Open Window")]})
+    check(code == 0, "no second window", report)
+    code, report, _ = smoke.run({"window_id": int(main), "steps": [
+        press("Open Sheet"), expect(role="Button", title="Remove Item…")
+    ]})
+    check(code == 0, "the sheet didn't open", report)
+    time.sleep(0.5)  # it slides in
+    second = windows()["Second"]
+    click_choose("sheet")
+
+    # The sheet's left edge sticks out from under the second window.
+    sheet = frames("--role", "Sheet")[0]
+    refused = peek("click", second, "--x", str(sheet["x"] + 5), "--y", str(sheet["y"] + 100))
+    check(refused.returncode == 1 and "not the target 'SmokeApp' (window %s)" % second in refused.stderr
+          and refused.stderr.count("(window ") == 2,
+          "the other window's sheet: " + refused.stdout + refused.stderr)
+
+    code, report, _ = smoke.run({"window_id": int(main), "steps": [
+        press("Remove Item…"), expect(role="Button", title="Cancel")
+    ]})
+    check(code == 0, "the alert didn't open", report)
+    time.sleep(0.5)
+    click_choose("alert")
+
+
 def mcp_returns_captures_and_failures_inline(smoke):
     pid, log = smoke.launch()
     mcp = MCP(smoke.peek)
@@ -777,6 +834,7 @@ SCENARIOS = [
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
     the_front_sheet_wins_among_equal_labels,
+    clicks_by_window_id_reach_its_sheets,
     a_press_that_removes_its_button_may_have_worked,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,

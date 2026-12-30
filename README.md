@@ -156,7 +156,7 @@ Window-less system UI (Dock, Control Center, status-menu helpers) is addressable
 
 Spotlight on macOS 27 is a panel of `Siri AI.app` (`com.apple.campo`), not a Spotlight process: open it, then read it right away with `peek find --app Siri` or `peek tree --app Siri` (it closes when it loses focus). For other overlays no listing names, `peek move` over them reports the owning process in `owner`.
 
-`click`, `drag`, and `scroll` with a target (`--app`/`--pid`/`<window-id>`) verify the point actually lands on that app/window — raising an occluded target window, or erroring if the coordinates are stale or over another window (so a background app doesn't silently receive the event). Re-read frames with `peek find` on that error, or pass a `<window-id>` for multi-window apps.
+`click`, `drag`, and `scroll` with a target (`--app`/`--pid`/`<window-id>`) verify the point actually lands on that app/window, its sheets included — raising an occluded target window, or erroring if the coordinates are stale or over another window (so a background app doesn't silently receive the event). Re-read frames with `peek find` on that error, or pass a `<window-id>` for multi-window apps.
 
 ### Run several steps
 

@@ -15,7 +15,10 @@ enum PeekError: LocalizedError {
     case elementNotFound
     case noTextContent
     case substringNotFound(String)
-    case coordinateOffTarget(x: Int, y: Int, target: String, actual: String)
+    /// `actual` is the app the point is over, nil when there is no window there.
+    case coordinateOffTarget(
+        x: Int, y: Int, target: String, targetWindow: CGWindowID?, actual: String?, actualWindow: CGWindowID?
+    )
     case actionFailed(String, AXError)
     /// The app answered with a general failure for `count` of the `total` elements acted on.
     /// `unreadable` says why the result couldn't be read, when that was tried.
@@ -44,6 +47,10 @@ enum PeekError: LocalizedError {
     case launchFailed(String, String)
     case invalidArgument(name: String, value: String, valid: [String])
 
+    private static func windowSuffix(_ id: CGWindowID?) -> String {
+        id.map { " (window \($0))" } ?? ""
+    }
+
     var errorDescription: String? {
         switch self {
         case .windowNotFound(let id):
@@ -70,8 +77,8 @@ enum PeekError: LocalizedError {
             "Matched element exposes no readable text (AXNumberOfCharacters/AXStringForRange unsupported)."
         case .substringNotFound(let needle):
             "Substring '\(needle)' not found in the matched element's text (case-sensitive; whitespace comes from AX, not the rendered layout)."
-        case .coordinateOffTarget(let x, let y, let target, let actual):
-            "Coordinate (\(x), \(y)) is over '\(actual)', not the target '\(target)'. The target window is occluded or the coordinates are stale — re-read frames with peek_find, or pass window_id to disambiguate."
+        case .coordinateOffTarget(let x, let y, let target, let targetWindow, let actual, let actualWindow):
+            "Coordinate (\(x), \(y)) is over \(actual.map { "'\($0)'\(Self.windowSuffix(actualWindow))" } ?? "no window"), not the target '\(target)'\(Self.windowSuffix(targetWindow)). The target window is occluded or the coordinates are stale — re-read frames with peek_find\(targetWindow == nil ? ", or pass window_id to disambiguate" : "")."
         case .actionFailed(let action, let error):
             "Action '\(action)' failed: \(error.label). Try a different action for this element role."
         case .actionUnconfirmed(let action, let count, let total, let unreadable):

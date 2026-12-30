@@ -340,12 +340,32 @@ struct PeekErrorTests {
 
     @Test
     func coordinateOffTargetDescription() throws {
-        let error = PeekError.coordinateOffTarget(x: 100, y: 490, target: "CodeChat", actual: "Ghostty")
+        let error = PeekError.coordinateOffTarget(
+            x: 100, y: 490, target: "CodeChat", targetWindow: nil, actual: "Ghostty", actualWindow: 7
+        )
         let description = try #require(error.errorDescription)
         #expect(description.contains("(100, 490)"))
         #expect(description.contains("CodeChat"))
         #expect(description.contains("Ghostty"))
         #expect(description.contains("window_id"))
+    }
+
+    @Test
+    func coordinateOffTargetTellsAnAppsWindowsApart() throws {
+        let error = PeekError.coordinateOffTarget(
+            x: 1, y: 2, target: "Ark", targetWindow: 7940, actual: "Ark", actualWindow: 7943
+        )
+        let description = try #require(error.errorDescription)
+        #expect(description.contains("over 'Ark' (window 7943), not the target 'Ark' (window 7940)"))
+        #expect(!description.contains("window_id"))
+    }
+
+    @Test
+    func coordinateOffTargetOverNoWindow() throws {
+        let error = PeekError.coordinateOffTarget(
+            x: 1, y: 2, target: "Ark", targetWindow: nil, actual: nil, actualWindow: nil
+        )
+        #expect(try #require(error.errorDescription).contains("is over no window, not the target 'Ark'."))
     }
 
     @Test

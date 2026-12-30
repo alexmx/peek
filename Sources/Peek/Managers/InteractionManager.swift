@@ -231,7 +231,7 @@ enum InteractionManager {
     /// another window — stale coordinates, an always-on-top panel, or an occluded sibling.
     /// Self-heals by raising the target window under the point; throws when a point isn't
     /// over the target at all. `windowID == nil` checks app ownership only; non-nil
-    /// requires that exact window on top. Callers pass it only when a target was given.
+    /// requires that window, or one attached to it, on top. Callers pass it only when a target was given.
     static func ensureOnTarget(points: [(x: Int, y: Int)], pid: pid_t, windowID: CGWindowID?) async throws {
         for p in points {
             try await ensurePointOnTarget(x: p.x, y: p.y, pid: pid, windowID: windowID)
@@ -243,7 +243,17 @@ enum InteractionManager {
         func isTarget(_ window: WindowRecord) -> Bool {
             window.pid == pid && (windowID == nil || window.windowID == windowID)
         }
-        if let top = await windowReceivingClick(at: point), isTarget(top) { return }
+        func isOnTarget(_ top: WindowRecord) -> Bool {
+            if isTarget(top) { return true }
+            guard let windowID, top.pid == pid, let appWindows = AXBridge.topLevelWindowIDs(pid: pid) else {
+                return false
+            }
+            return isAttached(
+                top.windowID, to: windowID,
+                windows: WindowManager.windowRecords([.optionOnScreenOnly]), appWindows: appWindows
+            )
+        }
+        if let top = await windowReceivingClick(at: point), isOnTarget(top) { return }
         // Self-heal: a target window is under the point but occluded — raise it.
         let occluded = WindowManager.windowRecords([.optionOnScreenOnly, .excludeDesktopElements])
             .filter { $0.bounds.contains(point) && isTarget($0) }
@@ -254,9 +264,33 @@ enum InteractionManager {
             break
         }
         let top = await windowReceivingClick(at: point)
-        if let top, isTarget(top) { return }
-        let actual = top.map { appName(of: $0.pid) } ?? "no window"
-        throw PeekError.coordinateOffTarget(x: x, y: y, target: appName(of: pid), actual: actual)
+        if let top, isOnTarget(top) { return }
+        throw PeekError.coordinateOffTarget(
+            x: x, y: y, target: appName(of: pid), targetWindow: windowID,
+            actual: top.map { appName(of: $0.pid) }, actualWindow: top?.windowID
+        )
+    }
+
+    /// Whether `window` is attached to `target`: a sheet on it, or the window without an
+    /// accessibility element that macOS 27 draws an alert sheet in. Such a window isn't one of
+    /// the app's top-level `appWindows`, and stays in front of the one it belongs to, so that is
+    /// the first of them behind it in `windows` (front to back). `target` is that one, or a
+    /// sheet between the two.
+    static func isAttached(
+        _ window: CGWindowID,
+        to target: CGWindowID,
+        windows: [WindowRecord],
+        appWindows: Set<CGWindowID>
+    ) -> Bool {
+        guard !appWindows.contains(window), let front = windows.first(where: { $0.windowID == window }) else {
+            return false
+        }
+        let behind = windows
+            .filter { $0.pid == front.pid && $0.layer == front.layer }
+            .drop { $0.windowID != window }
+            .dropFirst()
+        guard let owner = behind.firstIndex(where: { appWindows.contains($0.windowID) }) else { return false }
+        return behind[...owner].contains { $0.windowID == target }
     }
 
     enum MouseButton: String, LenientStringEnum {
