@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 @testable import peek
 import Testing
@@ -24,6 +25,28 @@ struct AXBridgeTests {
         #expect(AXBridge.displayValue(value: nil, statusLabel: nil) == nil)
         // An unsupported attribute in a batched read comes back as an AXValue error, not a string.
         #expect(AXBridge.displayValue(value: nil, statusLabel: NSNull()) == nil)
+    }
+
+    // MARK: - reply(to:result:) Tests
+
+    @Test(arguments: [AXError.success, .cannotComplete, .invalidUIElement, .attributeUnsupported])
+    func anActionThatLandedIsAccepted(result: AXError) throws {
+        #expect(try AXBridge.reply(to: "AXPress", result: result) == .accepted)
+    }
+
+    @Test
+    func aGeneralFailureIsUnconfirmed() throws {
+        #expect(try AXBridge.reply(to: "AXPress", result: .failure) == .unconfirmed)
+    }
+
+    @Test(arguments: [AXError.actionUnsupported, .illegalArgument, .notImplemented, .apiDisabled])
+    func anyOtherErrorIsAFailedAction(result: AXError) {
+        #expect {
+            try AXBridge.reply(to: "AXPress", result: result)
+        } throws: { error in
+            guard case PeekError.actionFailed("AXPress", result) = error else { return false }
+            return true
+        }
     }
 
     // MARK: - stripAXPrefix() Tests

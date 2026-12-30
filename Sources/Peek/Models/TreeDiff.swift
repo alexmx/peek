@@ -21,11 +21,11 @@ struct TreeDiff: Encodable {
 }
 
 extension TreeDiff {
-    /// How much changed, in a few words.
-    var summary: String {
-        added.isEmpty && removed.isEmpty && changed.isEmpty
-            ? "nothing changed"
-            : "\(added.count) added, \(removed.count) removed, \(changed.count) changed"
+    /// One line per element: `+` added, `-` removed, `~` changed (before → after).
+    var formatted: String {
+        let lines = added.map { "+ \($0.formatted)" } + removed.map { "- \($0.formatted)" }
+            + changed.map { "~ \($0.before.formatted(as: $0.role)) → \($0.after.formatted(as: $0.role))" }
+        return lines.isEmpty ? "Nothing changed." : lines.joined(separator: "\n")
     }
 
     /// Diff two flattened node lists (see `AXNode.flattened`).
@@ -127,5 +127,14 @@ extension TreeDiff {
         let rMaxX = rhs.x + rhs.width
         let rMaxY = rhs.y + rhs.height
         return lhs.x < rMaxX && rhs.x < lMaxX && lhs.y < rMaxY && rhs.y < lMaxY
+    }
+}
+
+private extension TreeDiff.ChangeValues {
+    func formatted(as role: String) -> String {
+        AXNode(
+            role: role, title: title, value: value, description: description, enabled: true, frame: frame,
+            children: []
+        ).formatted
     }
 }

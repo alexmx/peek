@@ -82,6 +82,18 @@ struct AXNode: Encodable, Equatable {
         return line
     }
 
+    /// This node and everything under it, one line each, with branches drawn.
+    var formattedTree: String {
+        func lines(under node: AXNode, prefix: String) -> [String] {
+            node.children.enumerated().flatMap { index, child in
+                let isLast = index == node.children.count - 1
+                return ["\(prefix)\(isLast ? "└── " : "├── ")\(child.formatted)"]
+                    + lines(under: child, prefix: prefix + (isLast ? "    " : "│   "))
+            }
+        }
+        return ([formatted] + lines(under: self, prefix: "")).joined(separator: "\n")
+    }
+
     /// What the element is called: its title, else its description, else its value.
     var label: String? {
         [title, description, value].compactMap(\.self).first { !$0.isEmpty }

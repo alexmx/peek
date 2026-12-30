@@ -73,6 +73,10 @@ struct PeekErrorTests {
         #expect(!one.contains(" of "))
         let several = PeekError.actionUnconfirmed("Press", count: 1, total: 3).errorDescription
         #expect(several?.contains("1 of 3 elements") == true)
+        #expect(!one.contains("couldn't be read"))
+        let unreadable = PeekError.actionUnconfirmed("Press", unreadable: "The app has quit.").errorDescription
+        #expect(unreadable?.contains("may have worked") == true)
+        #expect(unreadable?.hasSuffix("couldn't be read: The app has quit.") == true)
     }
 
     @Test

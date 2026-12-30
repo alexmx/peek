@@ -478,16 +478,6 @@ enum AXBridge {
 
     // MARK: - Actions
 
-    /// AX errors tolerated *after* the action has been verified as supported by the
-    /// element. The supportedActions pre-check is the front-line defense against
-    /// bogus or unsupported action names; this set covers the narrow window where
-    /// SwiftUI recreates the element between the pre-check and PerformAction,
-    /// causing the perform call to surface a benign error even though the action
-    /// landed on the recreated node.
-    private static let toleratedActionErrors: Set<AXError> = [
-        .cannotComplete, .invalidUIElement, .attributeUnsupported
-    ]
-
     /// Return the AX action names supported by an element (with the "AX" prefix stripped).
     /// Returns an empty array if the element exposes no actions or AX failed to enumerate.
     static func supportedActions(of element: AXUIElement) -> [String] {
@@ -497,18 +487,30 @@ enum AXBridge {
         return names.map(stripAXPrefix)
     }
 
-    /// How an app answered an action it was sent.
+    /// What an app's answer to an action says about whether it ran.
     enum ActionReply {
+        /// It ran: the app said so, or answered with an error that only means the element went away.
         case accepted
-        /// The app reported a general failure, which doesn't tell whether the action ran:
-        /// SwiftUI answers so when a button leaves the window in its own press.
+        /// It may have run. A general failure doesn't tell: SwiftUI answers so when a button
+        /// leaves the window in its own press, and an app whose action really failed can too.
         case unconfirmed
+    }
+
+    /// Read an app's answer to an action the element was seen to support; throws when it failed.
+    static func reply(to action: String, result: AXError) throws -> ActionReply {
+        switch result {
+        case .success: .accepted
+        // The element supported the action a moment ago, so these mean SwiftUI recreated it
+        // meanwhile, and the action landed on the new one.
+        case .cannotComplete, .invalidUIElement, .attributeUnsupported: .accepted
+        case .failure: .unconfirmed
+        default: throw PeekError.actionFailed(action, result)
+        }
     }
 
     /// Perform an AX action on an element.
     /// Verifies the action is in the element's supported list first to avoid silent no-ops
-    /// (e.g. ShowMenu on a regular button, or typoed action names). After dispatch, tolerates
-    /// transient AX errors that SwiftUI emits when an element is recreated mid-action.
+    /// (e.g. ShowMenu on a regular button, or typoed action names). `reply(to:result:)` reads the app's answer.
     ///
     /// `Select` is a pseudo-action: rows/items (NSOutlineView, NSTableView, source lists)
     /// expose no AXPress — selection is done by setting AXSelected, not performing an action.
@@ -525,12 +527,7 @@ enum AXBridge {
             throw PeekError.unsupportedAction(stripped, supported: supported)
         }
 
-        let result = AXUIElementPerformAction(element, axAction as CFString)
-        if result == .failure { return .unconfirmed }
-        if result != .success, !toleratedActionErrors.contains(result) {
-            throw PeekError.actionFailed(axAction, result)
-        }
-        return .accepted
+        return try reply(to: axAction, result: AXUIElementPerformAction(element, axAction as CFString))
     }
 
     /// Select an element by setting AXSelected = true — the AX path for rows/items that

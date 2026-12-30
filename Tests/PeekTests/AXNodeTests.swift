@@ -549,4 +549,21 @@ struct AXNodeTests {
 
         #expect(parent1 != parent2)
     }
+
+    // MARK: - formattedTree Tests
+
+    @Test
+    func formattedTreeDrawsBranches() {
+        func node(_ role: String, _ children: [AXNode] = []) -> AXNode {
+            AXNode(role: role, title: nil, value: nil, description: nil, enabled: true, frame: nil, children: children)
+        }
+        let tree = node("Window", [node("Group", [node("Button")]), node("List", [node("Row")])])
+        #expect(tree.formattedTree == """
+        Window
+        ├── Group
+        │   └── Button
+        └── List
+            └── Row
+        """)
+    }
 }

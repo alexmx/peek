@@ -80,7 +80,14 @@ struct ActionCommand: AsyncParsableCommand {
             if case .performed = outcome, all {
                 print("\(outcome.nodes.count) element(s) affected.")
             }
-            if let warning = outcome.warning { print("Warning: \(warning)") }
+            if let warning = outcome.warning {
+                print("Warning: \(warning)")
+                switch outcome {
+                case .performed: break
+                case let .tree(result): print(result.resultTree.formattedTree)
+                case let .diff(result): print(result.diff.formatted)
+                }
+            }
         }
     }
 }

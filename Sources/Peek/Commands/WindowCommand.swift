@@ -22,17 +22,7 @@ struct WindowCommand: AsyncParsableCommand {
         let tree = try AccessibilityManager.inspect(pid: resolved.pid, windowID: resolved.windowID, maxDepth: depth)
 
         try emit(tree, as: format) {
-            printNode(tree)
-        }
-    }
-
-    private func printNode(_ node: AXNode, prefix: String = "", isLast: Bool = true, isRoot: Bool = true) {
-        let connector = isRoot ? "" : (isLast ? "└── " : "├── ")
-        print("\(prefix)\(connector)\(node.formatted)")
-
-        let childPrefix = isRoot ? "" : (prefix + (isLast ? "    " : "│   "))
-        for (index, child) in node.children.enumerated() {
-            printNode(child, prefix: childPrefix, isLast: index == node.children.count - 1, isRoot: false)
+            print(tree.formattedTree)
         }
     }
 }

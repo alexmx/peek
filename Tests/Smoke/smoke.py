@@ -709,6 +709,12 @@ def a_press_that_removes_its_button_may_have_worked(smoke):
     check("may have worked" in result.get("warning", ""), "no warning", result)
     check(any(node.get("value") == "Gone 1" for node in result["diff"]["added"]), "not in the diff", result)
 
+    for mode, line in (("diff", "+ StaticText  value=\"Gone 1\""), ("tree", "── StaticText  value=\"Gone 1\"")):
+        pid, _ = launch()
+        shown = act(pid, "--title", "Vanish 1", "--verify", mode)
+        check(shown.returncode == 0 and "may have worked" in shown.stdout and line in shown.stdout,
+              "--verify %s as text: %s" % (mode, shown.stdout + shown.stderr))
+
     pid, log = launch()
     every = act(pid, "--title", "Vanish", "--all")
     check(vanished(log) == ["vanished 1", "vanished 2"], "--all pressed %s: %s" % (vanished(log), every.stderr))

@@ -143,4 +143,44 @@ struct InteractionManagerTests {
         #expect(InteractionManager.clampHoldMs(5001) == 5000)
         #expect(InteractionManager.clampHoldMs(60000) == 5000)
     }
+
+    // MARK: - sendAction() Tests
+
+    @Test
+    func sendActionGoesOnPastUnconfirmedReplies() throws {
+        var sent: [Int] = []
+        let count = try InteractionManager.sendAction("Press", to: [1, 2, 3]) {
+            sent.append($0)
+            return $0 == 2 ? .accepted : .unconfirmed
+        }
+        #expect(sent == [1, 2, 3])
+        #expect(count == 2)
+    }
+
+    @Test
+    func sendActionSaysHowManyWereDoneBeforeAnError() {
+        var sent: [Int] = []
+        #expect {
+            try InteractionManager.sendAction("Press", to: [1, 2, 3]) {
+                sent.append($0)
+                if $0 == 2 { throw PeekError.elementNotFound }
+                return .unconfirmed
+            }
+        } throws: { error in
+            let text = error.localizedDescription
+            return text.contains("1 of 3 elements") && text.contains("Don't repeat")
+                && text.contains("No matching element")
+        }
+        #expect(sent == [1, 2])
+    }
+
+    @Test
+    func sendActionPassesOnAnErrorFromTheFirstElement() {
+        #expect {
+            try InteractionManager.sendAction("Press", to: [1, 2]) { _ in throw PeekError.elementNotFound }
+        } throws: { error in
+            guard case PeekError.elementNotFound = error else { return false }
+            return true
+        }
+    }
 }

@@ -18,7 +18,10 @@ enum PeekError: LocalizedError {
     case coordinateOffTarget(x: Int, y: Int, target: String, actual: String)
     case actionFailed(String, AXError)
     /// The app answered with a general failure for `count` of the `total` elements acted on.
-    case actionUnconfirmed(String, count: Int = 1, total: Int = 1)
+    /// `unreadable` says why the result couldn't be read, when that was tried.
+    case actionUnconfirmed(String, count: Int = 1, total: Int = 1, unreadable: String? = nil)
+    /// Acting on several elements failed after the first `done` of them.
+    case actionStopped(String, done: Int, total: Int, reason: String)
     case actionNotVerified(String, String)
     case noMenuBar(pid_t)
     case noExtrasMenuBar(pid_t)
@@ -71,8 +74,10 @@ enum PeekError: LocalizedError {
             "Coordinate (\(x), \(y)) is over '\(actual)', not the target '\(target)'. The target window is occluded or the coordinates are stale — re-read frames with peek_find, or pass window_id to disambiguate."
         case .actionFailed(let action, let error):
             "Action '\(action)' failed: \(error.label). Try a different action for this element role."
-        case .actionUnconfirmed(let action, let count, let total):
-            "The app answered '\(action)' with a general failure\(total > 1 ? " for \(count) of \(total) elements" : ""), but it may have worked. Don't repeat it before checking the current state with peek_find or peek_capture."
+        case .actionUnconfirmed(let action, let count, let total, let unreadable):
+            "The app answered '\(action)' with a general failure\(total > 1 ? " for \(count) of \(total) elements" : ""), but it may have worked. Don't repeat it before checking the current state with peek_find or peek_capture.\(unreadable.map { " The result couldn't be read: \($0)" } ?? "")"
+        case .actionStopped(let action, let done, let total, let reason):
+            "'\(action)' was sent to \(done) of \(total) elements, then failed on the next. Don't repeat it before checking the current state with peek_find or peek_capture. Reason: \(reason)"
         case .actionNotVerified(let action, let reason):
             "'\(action)' was performed, but the result couldn't be read. Don't repeat it before checking the current state with peek_find or peek_capture. Reason: \(reason)"
         case .noMenuBar(let pid):

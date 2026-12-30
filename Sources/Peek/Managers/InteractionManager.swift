@@ -784,7 +784,7 @@ enum InteractionManager {
         action: String,
         filter: ElementFilter,
         all: Bool
-    ) async throws -> (nodes: [AXNode], unconfirmed: Int) {
+    ) async throws -> (nodes: [AXNode], unconfirmedCount: Int) {
         try PermissionManager.requireAccessibility()
 
         let window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
@@ -800,12 +800,29 @@ enum InteractionManager {
             _ = try await activate(pid: pid, windowID: windowID)
         }
 
-        var unconfirmed = 0
-        for match in matches where try AXBridge.performAction(action, on: match.ref) == .unconfirmed {
-            unconfirmed += 1
+        let unconfirmedCount = try sendAction(action, to: matches) {
+            try AXBridge.performAction(action, on: $0.ref)
         }
+        return (matches.map(\.node), unconfirmedCount)
+    }
 
-        return (matches.map(\.node), unconfirmed)
+    /// Send an action to each of `targets` and count the unconfirmed replies. An error after the
+    /// first says how many were done: on its own it would look like none was.
+    static func sendAction<Target>(
+        _ action: String, to targets: [Target], send: (Target) throws -> AXBridge.ActionReply
+    ) throws -> Int {
+        var unconfirmedCount = 0
+        for (index, target) in targets.enumerated() {
+            do {
+                let reply = try send(target)
+                if reply == .unconfirmed { unconfirmedCount += 1 }
+            } catch where index > 0 {
+                throw PeekError.actionStopped(
+                    action, done: index, total: targets.count, reason: error.localizedDescription
+                )
+            }
+        }
+        return unconfirmedCount
     }
 
     /// `performAction`, then capture the result per `verify`: the post-action tree, or a
@@ -829,37 +846,39 @@ enum InteractionManager {
             try AccessibilityManager.inspect(pid: pid, windowID: windowID, maxDepth: depth)
         }
         let before = verify == .diff ? try snapshot().flattened : []
-        let (nodes, failures) = try await performAction(
+        let (nodes, unconfirmedCount) = try await performAction(
             pid: pid, windowID: windowID, action: action, filter: filter, all: all
         )
-        let unconfirmed = failures == 0
-            ? nil : PeekError.actionUnconfirmed(action, count: failures, total: nodes.count)
+        func unconfirmed(unreadable: String? = nil) -> PeekError? {
+            guard unconfirmedCount > 0 else { return nil }
+            return .actionUnconfirmed(action, count: unconfirmedCount, total: nodes.count, unreadable: unreadable)
+        }
         // The action was sent by now. A bare read error would look like it hadn't been.
         func snapshotAfterAction() throws -> AXNode {
             do {
                 return try snapshot()
             } catch {
-                throw unconfirmed ?? PeekError.actionNotVerified(action, error.localizedDescription)
+                let reason = error.localizedDescription
+                throw unconfirmed(unreadable: reason) ?? PeekError.actionNotVerified(action, reason)
             }
         }
 
         switch verify {
         case .none:
-            if let unconfirmed { throw unconfirmed }
+            if let error = unconfirmed() { throw error }
             return .performed(nodes, all: all)
         case .tree:
             try await Delay.seconds(settleDelay)
             return try .tree(ActionTreeResult(
-                action: nodes, warning: unconfirmed?.localizedDescription, resultTree: snapshotAfterAction()
+                action: nodes, warning: unconfirmed()?.localizedDescription, resultTree: snapshotAfterAction()
             ))
         case .diff:
             try await Delay.seconds(settleDelay)
             let after = try snapshotAfterAction().flattened
-            let diff = TreeDiff(before: before, after: after)
             return .diff(ActionDiffResult(
                 action: nodes,
-                warning: unconfirmed.map { "\($0.localizedDescription) Since then: \(diff.summary)." },
-                diff: diff
+                warning: unconfirmed()?.localizedDescription,
+                diff: TreeDiff(before: before, after: after)
             ))
         }
     }

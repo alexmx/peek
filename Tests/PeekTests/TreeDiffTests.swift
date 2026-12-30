@@ -466,7 +466,7 @@ struct TreeDiffTests {
             AXNode(role: "Window", title: "Test", value: nil, description: nil, enabled: true, frame: nil, children: [])
         ]
         let diff = TreeDiff(before: nodes, after: nodes)
-        #expect(diff.summary == "nothing changed")
+        #expect(diff.formatted == "Nothing changed.")
         #expect(diff.added.isEmpty)
         #expect(diff.removed.isEmpty)
         #expect(diff.changed.isEmpty)
@@ -486,6 +486,25 @@ struct TreeDiffTests {
         #expect(diff.added[0].title == "New")
         #expect(diff.removed.isEmpty)
         #expect(diff.changed.isEmpty)
+    }
+
+    @Test
+    func formattedMarksEachKindOfChange() {
+        func node(_ role: String, _ title: String?, value: String? = nil, x: Int) -> AXNode {
+            AXNode(
+                role: role, title: title, value: value, description: nil, enabled: true,
+                frame: AXNode.FrameInfo(CGRect(x: x, y: 0, width: 10, height: 10)), children: []
+            )
+        }
+        let diff = TreeDiff(
+            before: [node("Button", "Old", x: 0), node("StaticText", nil, value: "9", x: 50)],
+            after: [node("Button", "New", x: 100), node("StaticText", nil, value: "95", x: 50)]
+        )
+        #expect(diff.formatted == """
+        + Button  "New"  (100, 0) 10x10
+        - Button  "Old"  (0, 0) 10x10
+        ~ StaticText  value="9"  (50, 0) 10x10 → StaticText  value="95"  (50, 0) 10x10
+        """)
     }
 
     @Test
