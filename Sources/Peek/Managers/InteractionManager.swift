@@ -775,7 +775,8 @@ enum InteractionManager {
 
     /// Perform an AX action on the element matching the given filters — an exact label
     /// before the first partial one (`AccessibilityManager.candidates`) — or on every match
-    /// when `all` is set. Returns the matched nodes; throws `elementNotFound` if none.
+    /// when `all` is set. Returns the matched nodes and how many of them answered with a
+    /// general failure, which doesn't stop the rest; throws `elementNotFound` if none matched.
     /// Auto-activates the target app only if the action is in `focusRequiringActions`.
     static func performAction(
         pid: pid_t,
@@ -783,7 +784,7 @@ enum InteractionManager {
         action: String,
         filter: ElementFilter,
         all: Bool
-    ) async throws -> [AXNode] {
+    ) async throws -> (nodes: [AXNode], unconfirmed: Int) {
         try PermissionManager.requireAccessibility()
 
         let window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
@@ -799,17 +800,21 @@ enum InteractionManager {
             _ = try await activate(pid: pid, windowID: windowID)
         }
 
-        for match in matches {
-            try AXBridge.performAction(action, on: match.ref)
+        var unconfirmed = 0
+        for match in matches where try AXBridge.performAction(action, on: match.ref) == .unconfirmed {
+            unconfirmed += 1
         }
 
-        return matches.map(\.node)
+        return (matches.map(\.node), unconfirmed)
     }
 
     /// `performAction`, then capture the result per `verify`: the post-action tree, or a
     /// before/after diff, taken `settleDelay` seconds after the action. Snapshots use
     /// `depth` or the full tree — a control's updated value (e.g. Calculator's display)
     /// often lives deeper than a shallow default would reach.
+    ///
+    /// When the app answers with a general failure, the snapshot is what tells whether the
+    /// action worked: it comes back with a warning. Without one, that's an error.
     static func performAndVerify(
         pid: pid_t,
         windowID: CGWindowID,
@@ -823,32 +828,38 @@ enum InteractionManager {
         func snapshot() throws -> AXNode {
             try AccessibilityManager.inspect(pid: pid, windowID: windowID, maxDepth: depth)
         }
-        // The action has landed by now. A bare read error would look like it hadn't.
+        let before = verify == .diff ? try snapshot().flattened : []
+        let (nodes, failures) = try await performAction(
+            pid: pid, windowID: windowID, action: action, filter: filter, all: all
+        )
+        let unconfirmed = failures == 0
+            ? nil : PeekError.actionUnconfirmed(action, count: failures, total: nodes.count)
+        // The action was sent by now. A bare read error would look like it hadn't been.
         func snapshotAfterAction() throws -> AXNode {
             do {
                 return try snapshot()
             } catch {
-                throw PeekError.actionNotVerified(action, error.localizedDescription)
+                throw unconfirmed ?? PeekError.actionNotVerified(action, error.localizedDescription)
             }
         }
 
-        let before = verify == .diff ? try snapshot().flattened : []
-        let nodes = try await performAction(
-            pid: pid, windowID: windowID, action: action, filter: filter, all: all
-        )
-
         switch verify {
         case .none:
+            if let unconfirmed { throw unconfirmed }
             return .performed(nodes, all: all)
         case .tree:
             try await Delay.seconds(settleDelay)
-            return try .tree(ActionTreeResult(action: nodes, resultTree: snapshotAfterAction()))
+            return try .tree(ActionTreeResult(
+                action: nodes, warning: unconfirmed?.localizedDescription, resultTree: snapshotAfterAction()
+            ))
         case .diff:
             try await Delay.seconds(settleDelay)
             let after = try snapshotAfterAction().flattened
+            let diff = TreeDiff(before: before, after: after)
             return .diff(ActionDiffResult(
                 action: nodes,
-                diff: TreeDiff(before: before, after: after)
+                warning: unconfirmed.map { "\($0.localizedDescription) Since then: \(diff.summary)." },
+                diff: diff
             ))
         }
     }

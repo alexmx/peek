@@ -1,11 +1,13 @@
 import AppKit
+import SwiftUI
 
 // The app `smoke.py` drives with `peek run`. Each button sets up one scenario. It has no
 // menus, so a keystroke that reaches it by mistake can't close or quit anything.
 //
 // Usage: SmokeApp <log file>. The log gets "pid <n>" at launch, "pressed <n>" per press of
 // Count, "removed" when the sheet's alert is confirmed, "chose <window|sheet|alert>" per press of
-// the "Choose…" button there and "key <characters>" per key pressed,
+// the "Choose…" button there, "vanished <n>" per press of a Vanish button and "key <characters>"
+// per key pressed,
 // so the script can tell what actually happened.
 
 @MainActor
@@ -67,6 +69,11 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         for view in [status, field, scroll] {
             window.contentView?.addSubview(view)
         }
+
+        // Last, so its text editor isn't the window's first scroll area.
+        let vanishing = NSHostingView(rootView: VanishingButtons { [weak self] in self?.write("vanished \($0)") })
+        vanishing.frame = NSRect(x: 200, y: 342, width: 220, height: 26)
+        window.contentView?.addSubview(vanishing)
 
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.write("key \(event.characters ?? "")") }
@@ -194,6 +201,30 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         let slow = SlowButton(title: "Slow", target: nil, action: nil)
         slow.frame = NSRect(x: 240, y: 20, width: 100, height: 26)
         window.contentView?.addSubview(slow)
+    }
+}
+
+/// Two buttons that each leave the window when pressed, next to a text editor: SwiftUI then
+/// answers the press with a general failure, though it ran. Without the editor it doesn't.
+struct VanishingButtons: View {
+    let pressed: (Int) -> Void
+    @State private var gone: Set<Int> = []
+    @State private var text = ""
+
+    var body: some View {
+        HStack {
+            TextEditor(text: $text).frame(width: 12)
+            ForEach([1, 2], id: \.self) { number in
+                if gone.contains(number) {
+                    Text("Gone \(number)")
+                } else {
+                    Button("Vanish \(number)") {
+                        gone.insert(number)
+                        pressed(number)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -191,7 +191,9 @@ enum MenuBarManager {
             throw PeekError.menuItemNotFound((scope + [leaf]).joined(separator: " > "))
         }
 
-        try AXBridge.performAction("Press", on: target.element)
+        if try AXBridge.performAction("Press", on: target.element) == .unconfirmed {
+            throw PeekError.actionUnconfirmed("Press")
+        }
         return (target.path.last ?? leaf, target.path.joined(separator: " > "))
     }
 

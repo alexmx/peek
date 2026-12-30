@@ -497,6 +497,14 @@ enum AXBridge {
         return names.map(stripAXPrefix)
     }
 
+    /// How an app answered an action it was sent.
+    enum ActionReply {
+        case accepted
+        /// The app reported a general failure, which doesn't tell whether the action ran:
+        /// SwiftUI answers so when a button leaves the window in its own press.
+        case unconfirmed
+    }
+
     /// Perform an AX action on an element.
     /// Verifies the action is in the element's supported list first to avoid silent no-ops
     /// (e.g. ShowMenu on a regular button, or typoed action names). After dispatch, tolerates
@@ -504,10 +512,10 @@ enum AXBridge {
     ///
     /// `Select` is a pseudo-action: rows/items (NSOutlineView, NSTableView, source lists)
     /// expose no AXPress — selection is done by setting AXSelected, not performing an action.
-    static func performAction(_ action: String, on element: AXUIElement) throws {
+    static func performAction(_ action: String, on element: AXUIElement) throws -> ActionReply {
         if action.caseInsensitiveCompare("Select") == .orderedSame {
             try setSelected(element)
-            return
+            return .accepted
         }
 
         let axAction = ensureAXPrefix(action)
@@ -518,9 +526,11 @@ enum AXBridge {
         }
 
         let result = AXUIElementPerformAction(element, axAction as CFString)
+        if result == .failure { return .unconfirmed }
         if result != .success, !toleratedActionErrors.contains(result) {
             throw PeekError.actionFailed(axAction, result)
         }
+        return .accepted
     }
 
     /// Select an element by setting AXSelected = true — the AX path for rows/items that

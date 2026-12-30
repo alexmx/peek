@@ -21,6 +21,13 @@ struct TreeDiff: Encodable {
 }
 
 extension TreeDiff {
+    /// How much changed, in a few words.
+    var summary: String {
+        added.isEmpty && removed.isEmpty && changed.isEmpty
+            ? "nothing changed"
+            : "\(added.count) added, \(removed.count) removed, \(changed.count) changed"
+    }
+
     /// Diff two flattened node lists (see `AXNode.flattened`).
     ///
     /// Identity-based matching catches the common case where role+title+description+frame

@@ -142,7 +142,7 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 
 | Command | Description | Key options |
 |---|---|---|
-| `action` | Find an element and perform an AX action | `--do Press\|Confirm\|Cancel\|ShowMenu\|Increment\|Decrement\|Raise\|Select` (`Select` sets AXSelected for outline/table rows that lack Press — match the row's label, it climbs to the row); filters as `find`; `--all`; `--verify none\|tree\|diff` (default `none`), `--depth`, `--delay` (default 0.15s) |
+| `action` | Find an element and perform an AX action | `--do Press\|Confirm\|Cancel\|ShowMenu\|Increment\|Decrement\|Raise\|Select` (`Select` sets AXSelected for outline/table rows that lack Press — match the row's label, it climbs to the row); filters as `find`; `--all`; `--verify none\|tree\|diff` (default `none`), `--depth`, `--delay` (default 0.15s). When the app answers with a general failure the action may still have worked: that exits 1, or with `--verify` returns the snapshot with a `warning` |
 | `click` | Click at screen coordinates | `--x --y`; `--count 1\|2\|3` (double = word, triple = line); `--button left\|right` (right opens context menus); `--modifiers cmd\|shift\|option\|control\|fn` (held during click — shift-click = range select, cmd-click = toggle / open in background); `--app` to auto-activate |
 | `move` | Move the cursor without clicking — drives hover state, tooltips, cursor updates | `--x --y`; `--from-x --from-y` + `--steps N` for smoothed motion; `--dwell-ms N`; returns `cursor` + `element` for hover verification, and `owner` (pid/app/bundle ID) of the element — the `--pid` for UI `peek apps` doesn't name |
 | `drag` | Drag between two screen points | `--from-x --from-y --to-x --to-y` |
@@ -176,7 +176,7 @@ The target is exactly one of `app`, `pid` or `window_id`. Elements are matched b
 | Step | Does | Fields |
 |---|---|---|
 | `expect` | Waits for an element, or with `absent: true` until none of the app's windows has it (background tabs and windows on another Space can't be read; a window macOS lists but can't read fails the step, including an app's last window closed but kept in memory) | element |
-| `press` | Presses the element | element |
+| `press` | Presses the element. If the app answers with a general failure, which it can when the press worked, the step passes with a note: follow it with an `expect` | element |
 | `click` | Clicks the element's centre, or a screen point | element with optional `dx`, `dy`; or `x`, `y`; `button`, `count`, `modifiers` |
 | `scroll` | Scrolls there. Use the `ScrollArea`: the centre of long content is usually off screen | element or point as for `click`; `delta_y` and/or `delta_x` |
 | `type` | Types into the focused field | `text` |

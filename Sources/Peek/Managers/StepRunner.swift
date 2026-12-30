@@ -15,7 +15,7 @@ struct RunActions {
 
     /// Look for an element in the app's front window; nil when it isn't there.
     var find: (ElementFilter, AXDeadline) async throws -> Found?
-    var press: (AXUIElement) async throws -> Void
+    var press: (AXUIElement) async throws -> AXBridge.ActionReply
     /// Look for an element in all the app's windows, to see that it has gone (see
     /// `AccessibilityManager.findInAnyWindow`).
     var findInAnyWindow: (ElementFilter, AXDeadline) async throws -> AXNode?
@@ -145,8 +145,12 @@ enum StepRunner {
         case let .press(query):
             let found = try await locate(query)
             seen.append(found.node)
-            try await actions.press(found.element)
-            return Outcome(detail: describe(found))
+            let note = switch try await actions.press(found.element) {
+            case .accepted: ""
+            case .unconfirmed:
+                " (the app answered with a general failure, but it may have worked: check with an expect step)"
+            }
+            return Outcome(detail: describe(found) + note)
         case let .click(spot, click):
             let target = try await point(of: spot)
             try await actions.click(target.x, target.y, click)

@@ -17,6 +17,8 @@ enum PeekError: LocalizedError {
     case substringNotFound(String)
     case coordinateOffTarget(x: Int, y: Int, target: String, actual: String)
     case actionFailed(String, AXError)
+    /// The app answered with a general failure for `count` of the `total` elements acted on.
+    case actionUnconfirmed(String, count: Int = 1, total: Int = 1)
     case actionNotVerified(String, String)
     case noMenuBar(pid_t)
     case noExtrasMenuBar(pid_t)
@@ -69,6 +71,8 @@ enum PeekError: LocalizedError {
             "Coordinate (\(x), \(y)) is over '\(actual)', not the target '\(target)'. The target window is occluded or the coordinates are stale — re-read frames with peek_find, or pass window_id to disambiguate."
         case .actionFailed(let action, let error):
             "Action '\(action)' failed: \(error.label). Try a different action for this element role."
+        case .actionUnconfirmed(let action, let count, let total):
+            "The app answered '\(action)' with a general failure\(total > 1 ? " for \(count) of \(total) elements" : ""), but it may have worked. Don't repeat it before checking the current state with peek_find or peek_capture."
         case .actionNotVerified(let action, let reason):
             "'\(action)' was performed, but the result couldn't be read. Don't repeat it before checking the current state with peek_find or peek_capture. Reason: \(reason)"
         case .noMenuBar(let pid):

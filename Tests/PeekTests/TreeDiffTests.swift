@@ -466,6 +466,7 @@ struct TreeDiffTests {
             AXNode(role: "Window", title: "Test", value: nil, description: nil, enabled: true, frame: nil, children: [])
         ]
         let diff = TreeDiff(before: nodes, after: nodes)
+        #expect(diff.summary == "nothing changed")
         #expect(diff.added.isEmpty)
         #expect(diff.removed.isEmpty)
         #expect(diff.changed.isEmpty)

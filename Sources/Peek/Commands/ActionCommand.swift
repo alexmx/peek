@@ -73,11 +73,14 @@ struct ActionCommand: AsyncParsableCommand {
 
         try emit(outcome, as: format) {
             for node in outcome.nodes {
-                print("Performed '\(AXBridge.stripAXPrefix(self.do))' on: \(node.formatted)")
+                print(
+                    "\(outcome.warning == nil ? "Performed" : "Sent") '\(AXBridge.stripAXPrefix(self.do))' on: \(node.formatted)"
+                )
             }
             if case .performed = outcome, all {
                 print("\(outcome.nodes.count) element(s) affected.")
             }
+            if let warning = outcome.warning { print("Warning: \(warning)") }
         }
     }
 }

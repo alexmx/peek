@@ -65,6 +65,17 @@ struct PeekErrorTests {
     }
 
     @Test
+    func actionUnconfirmedSaysToCheckBeforeRepeating() throws {
+        let one = try #require(PeekError.actionUnconfirmed("Press").errorDescription)
+        #expect(one.contains("may have worked"))
+        #expect(one.contains("Don't repeat"))
+        #expect(!one.contains("different action"))
+        #expect(!one.contains(" of "))
+        let several = PeekError.actionUnconfirmed("Press", count: 1, total: 3).errorDescription
+        #expect(several?.contains("1 of 3 elements") == true)
+    }
+
+    @Test
     func actionFailedDifferentErrors() {
         let testCases: [(String, AXError, String)] = [
             ("Press", .actionUnsupported, "not supported"),

@@ -677,6 +677,48 @@ def an_alert_on_a_sheet_is_reached(smoke):
     check("removed" in read_lines(log), "the alert's Remove wasn't pressed")
 
 
+def a_press_that_removes_its_button_may_have_worked(smoke):
+    """SwiftUI answers such a press with a general failure though it ran: `action` must say so
+    rather than advise another action, `--verify` must still show what changed, `--all` must
+    press the rest, and a run must go on to the step that checks."""
+    def act(pid, *arguments):
+        return subprocess.run(
+            [smoke.peek, "action", "--pid", str(pid), "--do", "Press", "--role", "Button", *arguments],
+            capture_output=True, text=True,
+        )
+
+    def vanished(log):
+        return [line for line in read_lines(log) if line.startswith("vanished")]
+
+    def launch():
+        """SwiftUI builds its accessibility tree only once something reads it."""
+        pid, log = smoke.launch()
+        code, report, _ = smoke.run({"pid": pid, "steps": [expect(role="Button", title="Vanish 1")]})
+        check(code == 0, "no Vanish button", report)
+        return pid, log
+
+    pid, log = launch()
+    plain = act(pid, "--title", "Vanish 1")
+    check(vanished(log) == ["vanished 1"], "the press didn't run: " + plain.stderr)
+    check(plain.returncode == 1 and "may have worked" in plain.stderr, "action: " + plain.stdout + plain.stderr)
+
+    pid, _ = launch()
+    diff = act(pid, "--title", "Vanish 1", "--verify", "diff", "--format", "json")
+    check(diff.returncode == 0, "--verify diff failed: " + diff.stderr)
+    result = json.loads(diff.stdout)
+    check("may have worked" in result.get("warning", ""), "no warning", result)
+    check(any(node.get("value") == "Gone 1" for node in result["diff"]["added"]), "not in the diff", result)
+
+    pid, log = launch()
+    every = act(pid, "--title", "Vanish", "--all")
+    check(vanished(log) == ["vanished 1", "vanished 2"], "--all pressed %s: %s" % (vanished(log), every.stderr))
+    check(every.returncode == 1 and "may have worked" in every.stderr, "--all: " + every.stdout + every.stderr)
+
+    pid, _ = launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Vanish 1"), expect(value="Gone 1")]})
+    check(code == 0 and "may have worked" in report["steps"][0]["detail"], "the run failed", report)
+
+
 SCENARIOS = [
     every_step_passes,
     a_wrong_label_stops_the_run,
@@ -705,6 +747,7 @@ SCENARIOS = [
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
     the_front_sheet_wins_among_equal_labels,
+    a_press_that_removes_its_button_may_have_worked,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,
 ]

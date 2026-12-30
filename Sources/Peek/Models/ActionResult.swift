@@ -7,11 +7,15 @@ enum ActionVerifyMode: String, LenientStringEnum {
 
 struct ActionTreeResult: Encodable {
     let action: [AXNode]
+    /// Set when the app answered with a general failure, so the action may not have worked.
+    let warning: String?
     let resultTree: AXNode
 }
 
 struct ActionDiffResult: Encodable {
     let action: [AXNode]
+    /// As in `ActionTreeResult`.
+    let warning: String?
     let diff: TreeDiff
 }
 
@@ -28,6 +32,14 @@ enum ActionOutcome: Encodable {
         case let .performed(nodes, _): nodes
         case let .tree(result): result.action
         case let .diff(result): result.action
+        }
+    }
+
+    var warning: String? {
+        switch self {
+        case .performed: nil
+        case let .tree(result): result.warning
+        case let .diff(result): result.warning
         }
     }
 

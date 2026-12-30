@@ -87,6 +87,8 @@ Actions:
 
 Verification: `--verify diff` (default delay 0.15s) returns just what changed — the recommended check for "did this update?". `--verify tree` returns the full post-action tree. `--depth N` and `--delay N` tune the snapshot; bump delay for apps that lazy-paint values.
 
+"General failure, but it may have worked": some apps answer so to a press that ran. Don't press again; look at the screen first. With `--verify diff|tree` you get the snapshot and a `warning` instead of an error; in `peek run` the `press` passes with a note, so follow it with an `expect`.
+
 For menu BAR items, use `peek menu --click` instead; for menu bar icons (status items), `peek menu --extras --click`.
 
 ### `peek menu` — read or click menu items

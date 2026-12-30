@@ -16,6 +16,7 @@ struct StepRunnerTests {
         /// Replaces the search for an element that should be gone.
         var findAnywhere: ((Int) throws -> AXNode?)?
         var onAct: () async throws -> Void = {}
+        var pressReply = AXBridge.ActionReply.accepted
         var captureError: (any Error)?
         private var looks = 0
         /// The title of what was last found, which a press acts on.
@@ -52,7 +53,10 @@ struct StepRunnerTests {
         var actions: RunActions {
             RunActions(
                 find: { filter, _ in try self.look(filter) },
-                press: { _ in try await self.act("press \(self.pressable)") },
+                press: { _ in
+                    try await self.act("press \(self.pressable)")
+                    return self.pressReply
+                },
                 findInAnyWindow: { filter, _ in
                     self.looks += 1
                     if let findAnywhere = self.findAnywhere { return try findAnywhere(self.looks) }
@@ -111,6 +115,19 @@ struct StepRunnerTests {
         ])
         #expect(report.steps.allSatisfy { $0.status == .ok })
         #expect(report.steps.last?.capture == "a.png")
+    }
+
+    @Test
+    func anUnconfirmedPressGoesOnAndSaysSo() async throws {
+        let app = FakeApp()
+        app.show("Save")
+        app.pressReply = .unconfirmed
+        let report = try await run(app, """
+        { "do": "press", "title": "Save" }, { "do": "expect", "title": "Saved", "timeout": 0.05 }
+        """)
+        #expect(report.steps.map(\.status) == [.ok, .failed])
+        #expect(report.steps[0].detail?.contains("may have worked") == true)
+        #expect(report.failure?.step == 2)
     }
 
     @Test
