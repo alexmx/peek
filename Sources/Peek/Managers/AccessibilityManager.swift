@@ -441,7 +441,8 @@ enum AccessibilityManager {
         }
     }
 
-    /// Find the deepest element at the given screen coordinates.
+    /// Find the deepest element at the given screen coordinates. Reads only the way down to it
+    /// (`deepest`), so a large window doesn't take a walk over its whole tree.
     static func elementAt(
         pid: pid_t,
         windowID: CGWindowID,
@@ -449,8 +450,17 @@ enum AccessibilityManager {
         y: Int
     ) throws -> AXNode? {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        let tree = try buildTree(from: window, depth: 0)
-        return deepestNode(in: tree, x: x, y: y)
+        let walk = Walk(root: window, reader: AXReader(root: window, deadline: AXDeadline()))
+        let reader = walk.reader
+        let found = try deepest(
+            in: (element: window, correction: TouchHost.FrameCorrection?.none), x: x, y: y,
+            placement: { try reader.placement(of: $0.element, correcting: $0.correction) },
+            children: { parent in
+                let children = try walk.children(of: parent.element, correction: parent.correction)
+                return children.elements.map { ($0, children.correction) }
+            }
+        )
+        return try found.map { try reader.node(of: $0.element, correcting: $0.correction) }
     }
 
     /// System-wide hit-test: returns the topmost AXNode at a screen point across any app or
@@ -611,8 +621,7 @@ enum AccessibilityManager {
 
         /// Mark `element` reached on the way down; false if the walk reached it before.
         /// Marking on entry (not when listing siblings) keeps a shared subtree under the
-        /// first parent the walk descends into. Otherwise that parent is left empty, and
-        /// hit-testing (which follows the first child containing the point) stops there.
+        /// first parent the walk descends into, rather than leaving that parent empty.
         mutating func enter(_ element: AXUIElement) -> Bool {
             visited.insert(element).inserted
         }
@@ -654,21 +663,45 @@ enum AccessibilityManager {
 
     // MARK: - Hit Testing
 
-    /// Find the deepest node containing the given point, trying sheets before the content
-    /// they cover.
-    static func deepestNode(in node: AXNode, x: Int, y: Int) -> AXNode? {
-        guard let f = node.frame,
-              x >= f.x, x < f.x + f.width,
-              y >= f.y, y < f.y + f.height
-        else { return nil }
+    /// What a hit-test reads of the elements it passes.
+    struct Placement {
+        let role: String
+        let frame: AXNode.FrameInfo?
 
-        let (sheets, content) = splitSheets(node.children) { $0.role == "Sheet" }
-        for child in sheets + content {
-            if let deeper = deepestNode(in: child, x: x, y: y) {
-                return deeper
-            }
+        func contains(x: Int, y: Int) -> Bool {
+            guard let f = frame else { return false }
+            return x >= f.x && x < f.x + f.width && y >= f.y && y < f.y + f.height
         }
+    }
 
-        return node.withoutChildren
+    /// Find the deepest element containing the given point, going down from `root` into the
+    /// first child that contains it, sheets before the content they cover. Children are asked
+    /// for only below elements that contain the point. Only the root and its sheets can have
+    /// sheets attached, so elsewhere the children after the one entered aren't read.
+    static func deepest<Element>(
+        in root: Element,
+        x: Int,
+        y: Int,
+        placement: (Element) throws -> Placement,
+        children: (Element) throws -> [Element]
+    ) rethrows -> Element? {
+        guard try placement(root).contains(x: x, y: y) else { return nil }
+        var current = root
+        var canHaveSheets = true
+        for _ in 0..<maxDepth {
+            var next: (element: Element, isSheet: Bool)?
+            for child in try children(current) {
+                let place = try placement(child)
+                guard place.contains(x: x, y: y) else { continue }
+                let isSheet = canHaveSheets && place.role == "Sheet"
+                // The last sheet is the front one; other content counts only if it's first.
+                if isSheet || next == nil { next = (child, isSheet) }
+                if !canHaveSheets { break }
+            }
+            guard let next else { break }
+            current = next.element
+            canHaveSheets = next.isSheet
+        }
+        return current
     }
 }

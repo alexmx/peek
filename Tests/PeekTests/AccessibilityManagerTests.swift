@@ -257,11 +257,42 @@ struct AccessibilityManagerTests {
         #expect(results[0].role == "Existing")
     }
 
-    // MARK: - deepestNode() Tests
+    // MARK: - deepest() Tests
+
+    /// Hit-test a tree of nodes. `onRead` hears of each node whose placement is read.
+    private func deepestNode(in root: AXNode, x: Int, y: Int, onRead: (AXNode) -> Void = { _ in }) -> AXNode? {
+        AccessibilityManager.deepest(
+            in: root, x: x, y: y,
+            placement: {
+                onRead($0)
+                return AccessibilityManager.Placement(role: $0.role, frame: $0.frame)
+            },
+            children: { $0.children }
+        )?.withoutChildren
+    }
+
+    /// A large window timed out when a hit-test read all of it to look up one point.
+    @Test
+    func hitTestReadsOnlyTheWayDown() {
+        func node(_ title: String, x: Int, width: Int, _ children: [AXNode] = []) -> AXNode {
+            AXNode(
+                role: "Group", title: title, value: nil, description: nil, enabled: true,
+                frame: AXNode.FrameInfo(x: x, y: 0, width: width, height: 100), children: children
+            )
+        }
+        let left = node("left", x: 0, width: 100, [node("in left", x: 0, width: 100)])
+        let right = node("right", x: 100, width: 100, [
+            node("hit", x: 100, width: 50), node("after hit", x: 150, width: 50)
+        ])
+        let root = node("root", x: 0, width: 200, [left, right])
+        var read: [String?] = []
+        #expect(deepestNode(in: root, x: 120, y: 50) { read.append($0.title) }?.title == "hit")
+        #expect(read == ["root", "left", "right", "hit"])
+    }
 
     @Test
     func deepestNodeInWindow() {
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 10, y: 10)
+        let result = deepestNode(in: simpleTree, x: 10, y: 10)
         #expect(result != nil)
         #expect(result?.role == "Window")
     }
@@ -269,7 +300,7 @@ struct AccessibilityManagerTests {
     @Test
     func deepestNodeInButton() {
         // Point inside OK button (100, 100, 80x30)
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 120, y: 110)
+        let result = deepestNode(in: simpleTree, x: 120, y: 110)
         #expect(result != nil)
         #expect(result?.title == "OK")
         #expect(result?.role == "Button")
@@ -278,7 +309,7 @@ struct AccessibilityManagerTests {
     @Test
     func deepestNodeInTextField() {
         // Point inside TextField (100, 50, 200x25)
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 150, y: 60)
+        let result = deepestNode(in: simpleTree, x: 150, y: 60)
         #expect(result != nil)
         #expect(result?.role == "TextField")
         #expect(result?.title == "Input")
@@ -320,21 +351,21 @@ struct AccessibilityManagerTests {
         let alert = node("Sheet", "alert", 300, 300, 200, 100, [node("Button", "Remove", 400, 360, 80, 30)])
         let sheet = node("Sheet", nil, 200, 200, 400, 300, [node("Button", "Remove Item…", 220, 450, 120, 30), alert])
         let window = node("Window", nil, 0, 0, 800, 600, [node("ScrollArea", nil, 0, 0, 800, 600), sheet])
-        #expect(AccessibilityManager.deepestNode(in: window, x: 420, y: 370)?.title == "Remove")
-        #expect(AccessibilityManager.deepestNode(in: window, x: 230, y: 460)?.title == "Remove Item…")
-        #expect(AccessibilityManager.deepestNode(in: window, x: 10, y: 10)?.role == "ScrollArea")
+        #expect(deepestNode(in: window, x: 420, y: 370)?.title == "Remove")
+        #expect(deepestNode(in: window, x: 230, y: 460)?.title == "Remove Item…")
+        #expect(deepestNode(in: window, x: 10, y: 10)?.role == "ScrollArea")
     }
 
     @Test
     func deepestNodeOutside() {
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 1000, y: 1000)
+        let result = deepestNode(in: simpleTree, x: 1000, y: 1000)
         #expect(result == nil)
     }
 
     @Test
     func deepestNodeOnBoundary() {
         // Exactly at (100, 100) - top-left corner of OK button
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 100, y: 100)
+        let result = deepestNode(in: simpleTree, x: 100, y: 100)
         #expect(result != nil)
         #expect(result?.title == "OK")
     }
@@ -342,7 +373,7 @@ struct AccessibilityManagerTests {
     @Test
     func deepestNodeJustOutside() {
         // Just past the right edge of OK button (100 + 80 = 180)
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 180, y: 110)
+        let result = deepestNode(in: simpleTree, x: 180, y: 110)
         // Should hit the window, not the button
         #expect(result != nil)
         #expect(result?.role == "Window")
@@ -351,7 +382,7 @@ struct AccessibilityManagerTests {
     @Test
     func deepestNodeNested() {
         // Point inside nested button (100, 100, 100x50)
-        let result = AccessibilityManager.deepestNode(in: overlappingTree, x: 120, y: 120)
+        let result = deepestNode(in: overlappingTree, x: 120, y: 120)
         #expect(result != nil)
         #expect(result?.title == "Nested")
         #expect(result?.role == "Button")
@@ -360,7 +391,7 @@ struct AccessibilityManagerTests {
     @Test
     func deepestNodeParentFallback() {
         // Point in Background group but not in nested button
-        let result = AccessibilityManager.deepestNode(in: overlappingTree, x: 50, y: 50)
+        let result = deepestNode(in: overlappingTree, x: 50, y: 50)
         #expect(result != nil)
         #expect(result?.title == "Background")
         #expect(result?.role == "Group")
@@ -368,7 +399,7 @@ struct AccessibilityManagerTests {
 
     @Test
     func deepestNodeNoChildren() {
-        let result = AccessibilityManager.deepestNode(in: simpleTree, x: 120, y: 110)
+        let result = deepestNode(in: simpleTree, x: 120, y: 110)
         #expect(result != nil)
         #expect(result?.children.isEmpty == true)
     }
@@ -384,14 +415,14 @@ struct AccessibilityManagerTests {
             frame: nil,
             children: []
         )
-        let result = AccessibilityManager.deepestNode(in: treeNoFrame, x: 100, y: 100)
+        let result = deepestNode(in: treeNoFrame, x: 100, y: 100)
         #expect(result == nil)
     }
 
     @Test
     func deepestNodeDeeplyNested() {
         // Point in the deeply nested TextField
-        let result = AccessibilityManager.deepestNode(in: nestedTree, x: 100, y: 200)
+        let result = deepestNode(in: nestedTree, x: 100, y: 200)
         #expect(result != nil)
         #expect(result?.role == "TextField")
         #expect(result?.value == "Document text")
@@ -401,7 +432,7 @@ struct AccessibilityManagerTests {
     func deepestNodePreference() {
         // Both Background group and Nested button contain (120, 120)
         // Should return the deeper one (Button)
-        let result = AccessibilityManager.deepestNode(in: overlappingTree, x: 120, y: 120)
+        let result = deepestNode(in: overlappingTree, x: 120, y: 120)
         #expect(result?.role == "Button")
         #expect(result?.title == "Nested")
     }
@@ -435,7 +466,7 @@ struct AccessibilityManagerTests {
             frame: AXNode.FrameInfo(x: 0, y: 0, width: 100, height: 50),
             children: []
         )
-        let result = AccessibilityManager.deepestNode(in: single, x: 50, y: 25)
+        let result = deepestNode(in: single, x: 50, y: 25)
         #expect(result != nil)
         #expect(result?.title == "Solo")
     }

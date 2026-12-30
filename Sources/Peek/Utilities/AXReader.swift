@@ -36,6 +36,15 @@ final class AXReader {
         }
     }
 
+    /// The element's role and frame alone, for a hit-test passing it.
+    func placement(
+        of element: AXUIElement, correcting correction: TouchHost.FrameCorrection? = nil
+    ) throws -> AccessibilityManager.Placement {
+        try read(element, otherwise: AccessibilityManager.Placement(role: "unknown", frame: nil)) {
+            try AXBridge.placement(of: element, correcting: correction, patience: $0)
+        }
+    }
+
     func children(of element: AXUIElement) throws -> [AXUIElement] {
         try read(element, otherwise: []) { try AXBridge.children(of: element, patience: $0) ?? [] }
     }

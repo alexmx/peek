@@ -378,6 +378,37 @@ enum AXBridge {
         return textContentFallback(node, element: element)
     }
 
+    // `nonisolated(unsafe)`: as for `nodeAttributeKeys`.
+    nonisolated(unsafe) private static let placementAttributeKeys = [kAXRoleAttribute, "AXFrame"] as CFArray
+
+    /// An element's role and frame as `nodeFromElement` reports them, without its other
+    /// attributes, which can be slow to read (a text view's whole text). Throws like `answer`.
+    static func placement(
+        of element: AXUIElement,
+        correcting correction: TouchHost.FrameCorrection? = nil,
+        patience: TimeInterval = defaultPatience
+    ) throws -> AccessibilityManager.Placement {
+        var valuesRef: CFArray?
+        let result = try answer(from: pid(of: element), patience: patience) {
+            AXUIElementCopyMultipleAttributeValues(
+                element, placementAttributeKeys, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef
+            )
+        }
+        let role: String?
+        let rect: CGRect?
+        if result == .success, let values = valuesRef as? [Any], values.count == 2 {
+            role = (values[0] as? String).map(stripAXPrefix)
+            rect = cgRect(from: values[1] as CFTypeRef)
+        } else {
+            role = self.role(of: element)
+            rect = frame(of: element)
+        }
+        return AccessibilityManager.Placement(
+            role: role ?? "unknown",
+            frame: rect.map { AXNode.FrameInfo(correction?.apply($0) ?? $0) }
+        )
+    }
+
     /// Inline character cap for parameterized text pulled into a node's `value`.
     /// Keeps tree/find output bounded; the full string is read via `peek text`.
     static let inlineTextCap = 2000
