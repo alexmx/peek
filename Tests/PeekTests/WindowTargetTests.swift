@@ -163,6 +163,61 @@ struct WindowTargetTests {
         #expect(silent.windowID == 8014)
     }
 
+    // MARK: - Panels, when no normal window is on screen
+
+    /// A window the app closed but kept in memory: still listed, off screen.
+    private let closedWindow = WindowInfo(
+        windowID: 42889, ownerName: "Clip", windowTitle: "Settings", pid: 60, frame: .zero, isOnScreen: false
+    )
+    private let openPanels = [
+        WindowInfo(windowID: 9, ownerName: "Clip Helper", windowTitle: "", pid: 61, frame: .zero, isOnScreen: true),
+        WindowInfo(
+            windowID: 42891, ownerName: "Clip", windowTitle: "", pid: 60, frame: .zero, isOnScreen: true, layer: 25
+        ),
+        WindowInfo(
+            windowID: 42890, ownerName: "Clip", windowTitle: "", pid: 60, frame: .zero, isOnScreen: true, layer: 3
+        )
+    ]
+
+    /// 42891 stands for a status item, which accessibility doesn't list as a window; 9 is
+    /// another app's, though its name matches too.
+    @Test
+    func anOpenPanelWinsOverAClosedWindow() throws {
+        let byPID = try WindowTarget.findWindow(
+            in: [closedWindow], onScreen: openPanels, frontToBack: [9, 42891, 42890],
+            reachable: { [9, 42890].contains($0.windowID) }, pid: 60
+        )
+        let byApp = try WindowTarget.findWindow(
+            in: [closedWindow], onScreen: openPanels, frontToBack: [9, 42891, 42890],
+            reachable: { [9, 42890].contains($0.windowID) }, app: "Clip"
+        )
+        #expect(byPID.windowID == 42890)
+        #expect(byApp.windowID == 42890 && byApp.pid == 60)
+    }
+
+    @Test
+    func aClosedWindowIsKeptWithoutAPanelToRead() throws {
+        let noPanel = try WindowTarget.findWindow(in: [closedWindow], onScreen: [], frontToBack: [], pid: 60)
+        let unreachable = try WindowTarget.findWindow(
+            in: [closedWindow], onScreen: openPanels, frontToBack: [42891, 42890], reachable: { _ in false }, pid: 60
+        )
+        let silent = try WindowTarget.findWindow(
+            in: [closedWindow], onScreen: openPanels, frontToBack: [42891, 42890], reachable: { _ in nil }, pid: 60
+        )
+        #expect([noPanel, unreachable, silent].allSatisfy { $0.windowID == 42889 })
+    }
+
+    @Test
+    func aNormalWindowOnScreenWinsOverAPanelInFront() throws {
+        let normal = WindowInfo(
+            windowID: 42892, ownerName: "Clip", windowTitle: "Main", pid: 60, frame: .zero, isOnScreen: true
+        )
+        let result = try WindowTarget.findWindow(
+            in: [closedWindow, normal], onScreen: openPanels + [normal], frontToBack: [42890, 42892], pid: 60
+        )
+        #expect(result.windowID == 42892)
+    }
+
     @Test
     func anExplicitWindowIDIsNotChecked() throws {
         let result = try WindowTarget.findWindow(

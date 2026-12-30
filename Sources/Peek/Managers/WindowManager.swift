@@ -90,6 +90,11 @@ enum WindowManager {
         windowRecords([.optionOnScreenOnly, .excludeDesktopElements]).map(\.windowID)
     }
 
+    /// Windows on screen, with the panels and small windows the default listing drops.
+    static func onScreenWindows() -> [WindowInfo] {
+        cgWindowList(includePanels: true).filter(\.isOnScreen)
+    }
+
     // MARK: - Private
 
     /// Enumerate user windows via `CGWindowListCopyWindowInfo` — synchronous and in-process.

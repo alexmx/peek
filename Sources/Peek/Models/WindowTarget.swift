@@ -162,6 +162,7 @@ struct WindowTarget: ParsableArguments {
                 in: windows,
                 runningApps: runningApps,
                 windowOwners: WindowManager.windowOwnerPIDs(),
+                onScreen: WindowManager.onScreenWindows(),
                 reachable: { AXBridge.reaches(pid: $0.pid, windowID: $0.windowID) },
                 windowID: windowID,
                 app: app,
@@ -189,11 +190,13 @@ struct WindowTarget: ParsableArguments {
     /// `--app`/`--pid`. (`resolve` gives explicit IDs a different fallback: a direct
     /// CGWindowList lookup for windows the filtered listing drops.) `runningApps` is what an
     /// `--app` name falls back to when no window matches, preferring `windowOwners` — read
-    /// only on that fallback. `frontToBack` and `reachable`: see `frontmostMatch`.
+    /// only on that fallback. `onScreen`, `frontToBack` and `reachable`: see
+    /// `frontmostMatch`.
     static func findWindow(
         in windows: [WindowInfo],
         runningApps: [AppManager.RunningApp] = [],
         windowOwners: @autoclosure () -> Set<pid_t> = [],
+        onScreen: @autoclosure () -> [WindowInfo] = [],
         frontToBack: @autoclosure () -> [CGWindowID] = WindowManager.onScreenWindowIDsFrontToBack(),
         reachable: (WindowInfo) -> Bool? = { _ in true },
         windowID: UInt32? = nil,
@@ -208,7 +211,9 @@ struct WindowTarget: ParsableArguments {
         }
         if let app {
             let matching = windows.filter { $0.ownerName.localizedCaseInsensitiveContains(app) }
-            if let window = frontmostMatch(matching, frontToBack: frontToBack(), reachable: reachable) {
+            if let window = frontmostMatch(
+                matching, onScreen: onScreen, frontToBack: frontToBack(), reachable: reachable
+            ) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
             if let running = AppManager.bestMatch(app, in: runningApps, windowOwners: windowOwners()) {
@@ -218,7 +223,9 @@ struct WindowTarget: ParsableArguments {
         }
         if let pid {
             let matching = windows.filter { $0.pid == pid }
-            if let window = frontmostMatch(matching, frontToBack: frontToBack(), reachable: reachable) {
+            if let window = frontmostMatch(
+                matching, onScreen: onScreen, frontToBack: frontToBack(), reachable: reachable
+            ) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
             if AppManager.application(pid: pid) != nil {
@@ -233,9 +240,13 @@ struct WindowTarget: ParsableArguments {
     /// highest in CGWindowList z-order. Activation and keyboard input target the app's key
     /// window, so a multi-window app must resolve to its frontmost window; enumeration order
     /// (SCShareableContent) is unrelated to z-order and unstable across calls, which would
-    /// otherwise route input into an arbitrary background window. Falls back to the first
-    /// on-screen window, then the first window, if none appear in the z-order list
-    /// (`frontToBack`, on-screen window IDs).
+    /// otherwise route input into an arbitrary background window. `frontToBack` is that z-order
+    /// (on-screen window IDs).
+    ///
+    /// With no match on screen, the first one can be a window the app closed but kept in
+    /// memory, so the same app's frontmost panel comes before it: `onScreen` has the windows
+    /// the listing drops (panels, small windows). It must be one accessibility reaches, which
+    /// a status item isn't. Its layer doesn't tell: a launcher's panel can share it.
     ///
     /// A window `reachable` says accessibility can't reach is passed over for the next one:
     /// macOS 27 draws an alert sheet in an on-screen window with no accessibility element, in
@@ -244,22 +255,32 @@ struct WindowTarget: ParsableArguments {
     /// can't be read.
     private static func frontmostMatch(
         _ matching: [WindowInfo],
+        onScreen: () -> [WindowInfo],
         frontToBack: [CGWindowID],
         reachable: (WindowInfo) -> Bool?
     ) -> WindowInfo? {
-        guard !matching.isEmpty else { return nil }
-        let byID = Dictionary(matching.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-        let ordered = frontToBack.compactMap { byID[$0] }
-        guard let front = ordered.first else {
-            return matching.first(where: { $0.isOnScreen }) ?? matching.first
+        guard let fallback = matching.first(where: { $0.isOnScreen }) ?? matching.first else { return nil }
+        func ordered(_ windows: [WindowInfo]) -> [WindowInfo] {
+            let byID = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+            return frontToBack.compactMap { byID[$0] }
         }
-        for window in ordered {
+        let normal = ordered(matching)
+        if let front = normal.first {
+            return firstReachable(normal, reachable: reachable) ?? front
+        }
+        let panels = ordered(onScreen().filter { $0.pid == fallback.pid })
+        return firstReachable(panels, reachable: reachable) ?? fallback
+    }
+
+    /// Nil when there is none, or `reachable` can't tell before one is found.
+    private static func firstReachable(_ windows: [WindowInfo], reachable: (WindowInfo) -> Bool?) -> WindowInfo? {
+        for window in windows {
             switch reachable(window) {
             case true: return window
             case false: continue
-            case nil: return front
+            case nil: return nil
             }
         }
-        return front
+        return nil
     }
 }

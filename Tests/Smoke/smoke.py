@@ -60,10 +60,12 @@ class Smoke:
                 % ("smoke" if name == "SmokeApp" else "smoke-panel", name, name)
             )
 
-    def launch_panel(self, items=0):
-        """Start a PanelApp with `items` status items; returns its pid and log path."""
+    def launch_panel(self, items=0, closed_window=False):
+        """Start a PanelApp with `items` status items, and a window it has closed but kept if
+        `closed_window`; returns its pid and log path."""
         log = os.path.join(self.work, "log-%d" % len(self.pids))
-        subprocess.run(["open", "-n", "-g", self.panel_bundle, "--args", log, str(items)], check=True)
+        subprocess.run(["open", "-n", "-g", self.panel_bundle, "--args", log, str(items)]
+                       + (["closed-window"] if closed_window else []), check=True)
         return self.wait_for_pid(log, "PanelApp"), log
 
     def wait_for_pid(self, log, name):
@@ -593,6 +595,27 @@ def clicks_see_a_floating_panel(smoke):
     check(clicks() == 1, "the panel got %d clicks" % clicks())
 
 
+def an_open_panel_wins_over_a_closed_window(smoke):
+    """macOS still lists a window the app closed but kept. --pid and --app must read the panel
+    that's open, not that window; with the panel closed too, they say it can't be read."""
+    pid, log = smoke.launch_panel(items=1, closed_window=True)
+    time.sleep(1)  # for the window to open and close
+    targets = (["--pid", str(pid)], ["--app", "PanelApp"])
+    peek = lambda *command: subprocess.run([smoke.peek, *command], capture_output=True, text=True)
+
+    for target in targets:
+        closed = peek("find", *target, "--role", "TextField")
+        check(closed.returncode == 1 and "isn't reachable" in closed.stderr,
+              "panel closed, %s: %s" % (target[0], closed.stdout + closed.stderr))
+    open_panel(pid, log)
+    for target in targets:
+        found = peek("find", *target, "--role", "TextField")
+        check(found.returncode == 0, "find %s: %s" % (target[0], found.stdout + found.stderr))
+        tree = peek("tree", *target)
+        check(tree.returncode == 0 and '"Panel"' in tree.stdout,
+              "tree %s: %s" % (target[0], tree.stdout + tree.stderr))
+
+
 def hidden_status_items_say_so(smoke):
     """More icons than fit: macOS gives the hidden ones a position that isn't theirs, and once
     one is showing, only MenuBarAgent has the hidden ones. Clicking a hidden one works."""
@@ -749,6 +772,7 @@ SCENARIOS = [
     an_mcp_server_notices_another_app_in_front,
     require_focus_sends_only_to_the_keyboards_owner,
     clicks_see_a_floating_panel,
+    an_open_panel_wins_over_a_closed_window,
     hidden_status_items_say_so,
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,

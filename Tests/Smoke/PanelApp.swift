@@ -3,7 +3,8 @@ import AppKit
 // A menu-bar app for `smoke.py`: no Dock icon, status items, and a panel that takes the
 // keyboard while another app stays in front, as a launcher's or clipboard manager's does.
 //
-// Usage: PanelApp <log file> [number of status items]. SIGUSR1 opens the panel, SIGUSR2 closes
+// Usage: PanelApp <log file> [number of status items] [closed-window]. With `closed-window` it
+// also opens a normal window and closes it, keeping it in memory. SIGUSR1 opens the panel, SIGUSR2 closes
 // it, and so does clicking a status item. The log gets "pid <n>" at launch, "window <id>" when
 // the panel opens, "key <characters>" per key pressed and "click" per click in the panel.
 
@@ -19,12 +20,15 @@ final class PanelApp: NSObject, NSApplicationDelegate {
     private let itemCount: Int
     private var items: [NSStatusItem] = []
     private var panel: KeyPanel!
+    private let hasClosedWindow: Bool
+    private var closedWindow: NSWindow?
     private var signals: [any DispatchSourceSignal] = []
 
-    init(logPath: String, itemCount: Int) {
+    init(logPath: String, itemCount: Int, hasClosedWindow: Bool) {
         FileManager.default.createFile(atPath: logPath, contents: nil)
         self.log = FileHandle(forWritingAtPath: logPath)
         self.itemCount = itemCount
+        self.hasClosedWindow = hasClosedWindow
     }
 
     private func write(_ line: String) {
@@ -44,6 +48,19 @@ final class PanelApp: NSObject, NSApplicationDelegate {
         field.frame = NSRect(x: 20, y: 40, width: 260, height: 24)
         panel.contentView?.addSubview(field)
         panel.initialFirstResponder = field
+
+        if hasClosedWindow {
+            let window = NSWindow(
+                contentRect: NSRect(x: 380, y: 400, width: 400, height: 300),
+                styleMask: [.titled, .closable], backing: .buffered, defer: false
+            )
+            window.title = "Closed"
+            window.isReleasedWhenClosed = false
+            window.orderFrontRegardless()
+            closedWindow = window
+            // Later, so that macOS has listed it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { window.close() }
+        }
 
         for number in 0..<itemCount {
             let item = NSStatusBar.system.statusItem(withLength: 24)
@@ -93,7 +110,8 @@ MainActor.assumeIsolated {
     let arguments = CommandLine.arguments
     let app = PanelApp(
         logPath: arguments.count > 1 ? arguments[1] : "/dev/null",
-        itemCount: arguments.count > 2 ? Int(arguments[2]) ?? 0 : 0
+        itemCount: arguments.count > 2 ? Int(arguments[2]) ?? 0 : 0,
+        hasClosedWindow: arguments.contains("closed-window")
     )
     NSApplication.shared.delegate = app
     NSApplication.shared.setActivationPolicy(.accessory)
