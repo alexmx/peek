@@ -173,7 +173,7 @@ EOF
 
 Most read-only commands and `peek action --do Press` work on backgrounded apps. Use `activate` before `peek type` or for UI requiring the app's event loop (popovers, sheets).
 
-With a window ID it also selects a background tab. Tabs are matched by title, so if another tab has the same title it selects nothing and says so: click the right tab yourself.
+With a window ID it also selects a background tab, and so do `click`, `move`, `drag`, `scroll`, `type` and `key` (not with `--require-focus`) when given one. `find`, `tree` and `action` don't: run `activate` first. Tabs are matched by title, so if another tab has the same title, or a tab in that window is named differently from its window, it selects nothing and says so: click the right tab yourself.
 
 ### `peek launch` / `peek quit` — app lifecycle
 
