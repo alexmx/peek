@@ -134,9 +134,27 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
     /// Opens a tab in front of the main window, which becomes a background tab.
     @objc private func openTab() {
         let tab = makeWindow(title: "Tab", x: 120)
+        // Looks like the window's own tabs to accessibility, and has one named like the main window.
+        let inside = NSTabView(frame: NSRect(x: 20, y: 200, width: 380, height: 200))
+        for label in ["Inside", "SmokeApp"] {
+            let item = NSTabViewItem(identifier: label)
+            item.label = label
+            inside.addTabViewItem(item)
+        }
+        tab.contentView?.addSubview(inside)
+        let twin = NSButton(title: "Open Twin Tab", target: self, action: #selector(openTwinTab))
+        twin.frame = NSRect(x: 20, y: 20, width: 200, height: 26)
+        tab.contentView?.addSubview(twin)
         extraWindows.append(tab)
         window.addTabbedWindow(tab, ordered: .above)
         tab.makeKeyAndOrderFront(nil)
+    }
+
+    /// Adds a background tab with the main window's title.
+    @objc private func openTwinTab() {
+        let twin = makeWindow(title: window.title, x: 120)
+        extraWindows.append(twin)
+        window.addTabbedWindow(twin, ordered: .above)
     }
 
     @objc private func freeze() {

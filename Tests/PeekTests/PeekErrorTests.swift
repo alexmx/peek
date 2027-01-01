@@ -35,6 +35,13 @@ struct PeekErrorTests {
         #expect(description.contains("peek_activate"))
     }
 
+    @Test(arguments: [PeekError.NotBroughtForwardReason.noTab, .sameTitle("Notes"), .tabPressed])
+    func failedActivationDoesNotSuggestActivating(reason: PeekError.NotBroughtForwardReason) throws {
+        let description = try #require(PeekError.windowNotBroughtForward(103, reason).errorDescription)
+        #expect(description.contains("103"))
+        #expect(!description.contains("activate"))
+    }
+
     @Test
     func failedToWriteDescription() {
         let testPath = "/tmp/test.png"
@@ -257,6 +264,7 @@ struct PeekErrorTests {
             .windowNotFound(123),
             .accessibilityNotTrusted,
             .windowNotAccessible(1),
+            .windowNotBroughtForward(1, .noTab),
             .appNotResponding(1, "XYZ"),
             .elementNotResponding,
             .actionNotVerified("Press", "oops"),

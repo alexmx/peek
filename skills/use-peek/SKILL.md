@@ -173,6 +173,8 @@ EOF
 
 Most read-only commands and `peek action --do Press` work on backgrounded apps. Use `activate` before `peek type` or for UI requiring the app's event loop (popovers, sheets).
 
+With a window ID it also selects a background tab. Tabs are matched by title, so if another tab has the same title it selects nothing and says so: click the right tab yourself.
+
 ### `peek launch` / `peek quit` — app lifecycle
 
 `peek launch` resolves by `--bundle-id` (preferred), `--name`, or `--path`. Pass `--wait-for-window` when the next call needs a window ID (10s timeout) — the result then includes `windowID` and `windowTitle`, so you can skip a follow-up `peek apps`. Pass `--documents <path-or-url> ...` to open files in the launched app via `application:openURLs:` — single deterministic call instead of launch → File → Open dialog → navigate → click.

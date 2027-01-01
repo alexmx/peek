@@ -333,16 +333,57 @@ def a_frozen_app_is_reported(smoke):
     check(took < 7, "find took %.1fs to report the frozen app" % took)
 
 
-def absent_fails_on_a_background_tab(smoke):
-    pid, _ = smoke.launch()
+def windows(smoke, pid):
+    """The app's windows as `peek apps` lists them."""
     listing = subprocess.run(
         [smoke.peek, "apps", "--app", "SmokeApp", "--format", "json"], capture_output=True, text=True, check=True
     )
-    window = [w["windowID"] for app in json.loads(listing.stdout) if app["pid"] == pid for w in app["windows"]][0]
+    return [w for app in json.loads(listing.stdout) if app["pid"] == pid for w in app["windows"]]
+
+
+def launch_behind_a_tab(smoke):
+    """A fresh SmokeApp whose main window is a background tab; returns its pid, log and window ID."""
+    pid, log = smoke.launch()
+    window = windows(smoke, pid)[0]["windowID"]
     code, report, _ = smoke.run({"pid": pid, "steps": [press("Open Tab")]})
     check(code == 0, "couldn't open a tab", report)
+    return pid, log, window
+
+
+def on_screen(smoke, pid):
+    return [w["windowID"] for w in windows(smoke, pid) if w["isOnScreen"]]
+
+
+def activate(smoke, window):
+    return subprocess.run([smoke.peek, "activate", str(window)], capture_output=True, text=True)
+
+
+def absent_fails_on_a_background_tab(smoke):
+    _, _, window = launch_behind_a_tab(smoke)
     code, report, _ = smoke.run({"window_id": window, "steps": [expect(role="Window", absent=True, timeout=1)]})
     check(code == 1 and report["failure"]["reason"] == "window not fully read", "passed", report)
+
+
+def activate_brings_a_background_tab_forward(smoke):
+    """Also past a tab view inside the front tab, which has a tab with the same title."""
+    pid, log, window = launch_behind_a_tab(smoke)
+    check(on_screen(smoke, pid) != [window], "the window isn't a background tab")
+    result = activate(smoke, window)
+    check(result.returncode == 0, "activate: " + result.stderr)
+    check(on_screen(smoke, pid) == [window], "on screen: %s, not %d" % (on_screen(smoke, pid), window))
+    code, report, _ = smoke.run({"window_id": window, "steps": [press("Count")]})
+    check(code == 0 and presses(log) == 1, "the tab can't be used", report)
+
+
+def activate_wont_guess_between_tabs_with_one_title(smoke):
+    pid, _, window = launch_behind_a_tab(smoke)
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Open Twin Tab")]})
+    check(code == 0 and len(windows(smoke, pid)) == 3, "couldn't open the twin tab", report)
+    before = on_screen(smoke, pid)
+    result = activate(smoke, window)
+    check(result.returncode == 1 and "same title" in result.stderr, "activate: " + result.stdout + result.stderr)
+    check("peek_activate" not in result.stderr, "it suggests itself: " + result.stderr)
+    check(on_screen(smoke, pid) == before, "it switched tabs")
 
 
 def a_bad_step_runs_nothing(smoke):
@@ -821,6 +862,8 @@ SCENARIOS = [
     absent_fails_when_the_app_quits,
     a_frozen_app_is_reported,
     absent_fails_on_a_background_tab,
+    activate_brings_a_background_tab_forward,
+    activate_wont_guess_between_tabs_with_one_title,
     a_bad_step_runs_nothing,
     two_targets_are_rejected,
     an_unbundled_app_is_brought_forward,

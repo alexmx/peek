@@ -256,6 +256,23 @@ enum AXBridge {
         return nil
     }
 
+    /// The groups of tabs directly in each of an app's top-level windows, which is where a
+    /// window's tab bar is. Throws like `answer`.
+    static func tabGroups(pid: pid_t) throws -> [WindowTabs.Group<AXUIElement>] {
+        try windows(pid: pid).flatMap { window in
+            let windowTitle = title(of: window) ?? ""
+            return try (children(of: window) ?? []).filter { role(of: $0) == "TabGroup" }.map { group in
+                let tabs = try (children(of: group) ?? []).filter { role(of: $0) == "RadioButton" }.map { tab in
+                    WindowTabs.Tab(
+                        title: title(of: tab) ?? "", isSelected: bool(of: tab, key: kAXValueAttribute) ?? false,
+                        element: tab
+                    )
+                }
+                return WindowTabs.Group(windowTitle: windowTitle, tabs: tabs)
+            }
+        }
+    }
+
     // MARK: - Quick checks
 
     /// How long a quick check waits for an app to answer, in seconds. A quick check helps

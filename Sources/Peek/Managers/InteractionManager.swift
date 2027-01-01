@@ -61,7 +61,16 @@ enum InteractionManager {
             return ActivateResult(pid: pid, windowID: windowID, app: name)
         }
 
-        let window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
+        if try await WindowTabs.select(pid: pid, windowID: windowID) {
+            appWindows = AXBridge.topLevelWindowIDs(pid: pid)
+        }
+        let window: AXUIElement
+        do {
+            window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
+        } catch PeekError.windowNotAccessible {
+            // That error suggests activating the window, which is what just failed.
+            throw PeekError.windowNotBroughtForward(windowID, .noTab)
+        }
         try await requestActivation(
             pid: pid, name: name,
             request: {

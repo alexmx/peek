@@ -6,6 +6,8 @@ enum PeekError: LocalizedError {
     case windowNotFound(CGWindowID)
     case accessibilityNotTrusted
     case windowNotAccessible(CGWindowID)
+    /// Activation couldn't bring a window accessibility doesn't reach to the front.
+    case windowNotBroughtForward(CGWindowID, NotBroughtForwardReason)
     case appNotResponding(pid_t, String)
     case elementNotResponding
     case appQuit(pid_t)
@@ -47,6 +49,15 @@ enum PeekError: LocalizedError {
     case launchFailed(String, String)
     case invalidArgument(name: String, value: String, valid: [String])
 
+    enum NotBroughtForwardReason {
+        /// No tab has the window's title, so it's probably not a background tab.
+        case noTab
+        /// Another tab or unreachable window has this title too. No tab was pressed.
+        case sameTitle(String)
+        /// The tab with its title was pressed, and the window still didn't appear.
+        case tabPressed
+    }
+
     private static func windowSuffix(_ id: CGWindowID?) -> String {
         id.map { " (window \($0))" } ?? ""
     }
@@ -59,6 +70,12 @@ enum PeekError: LocalizedError {
             "Accessibility permission not granted. Enable it in System Settings > Privacy & Security > Accessibility."
         case .windowNotAccessible(let id):
             "Window \(id) isn't reachable through accessibility — it's likely a background tab, minimized, or on another Space. Bring it to the front (select its tab, or peek_activate it), then retry."
+        case .windowNotBroughtForward(let id, .noTab):
+            "Window \(id) couldn't be brought to the front: accessibility doesn't reach it, and no tab has its title. It's likely on another Space, or closed but kept by its app. Switch to its Space, or reopen it from the app's Window menu, then retry."
+        case .windowNotBroughtForward(let id, .sameTitle(let title)):
+            "Window \(id) couldn't be brought to the front: another of the app's tabs or windows has the same title, '\(title)', and tabs can only be told apart by title. No tab was selected. Select the right one yourself (peek_find with role RadioButton lists the tabs, peek_click selects one), then retry."
+        case .windowNotBroughtForward(let id, .tabPressed):
+            "Window \(id) couldn't be brought to the front: the tab with its title was selected, but the window didn't appear. Check which tab is in front with peek_capture before retrying."
         case .appNotResponding(let pid, let name):
             "'\(name)' (pid \(pid)) isn't responding to accessibility requests. It may be frozen or busy — wait a moment and retry. If it works normally otherwise, it may not support accessibility: use peek_capture and coordinate clicks instead."
         case .elementNotResponding:

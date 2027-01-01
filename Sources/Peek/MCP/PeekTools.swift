@@ -710,7 +710,7 @@ enum PeekTools {
 
     static let activate = MCPTool(
         name: "peek_activate",
-        description: "Bring an app to the foreground and raise its window. Read-only tools (peek_tree/peek_find/peek_capture/peek_menu --find) and peek_action Press work on backgrounded apps — no need to activate first. Use before peek_type or to surface UI that needs the app's event loop (popovers, sheets)."
+        description: "Bring an app to the foreground and raise its window. With window_id, also selects a background tab (matched by title; fails without switching if two share it). Read-only tools (peek_tree/peek_find/peek_capture/peek_menu --find) and peek_action Press work on backgrounded apps — no need to activate first. Use before peek_type or to surface UI that needs the app's event loop (popovers, sheets)."
     ) { (args: WindowArgs) in
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
         let result = try await InteractionManager.activate(pid: pid, windowID: windowID)
