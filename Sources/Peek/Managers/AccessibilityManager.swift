@@ -161,7 +161,7 @@ enum AccessibilityManager {
         limit: Int,
         walk: inout Walk
     ) throws -> AXNode {
-        var node = try walk.reader.node(of: element, correcting: correction)
+        var node = try walk.reader.markingFocus(walk.reader.node(of: element, correcting: correction), of: element)
         if depth < limit {
             let children = try walk.children(of: element, correction: correction)
             for child in children.elements where walk.enter(child) {
@@ -201,7 +201,11 @@ enum AccessibilityManager {
         deadline: AXDeadline = AXDeadline()
     ) throws -> [AXNode] {
         let window = try resolveWindow(pid: pid, windowID: windowID)
-        return try findAll(in: window, filter: filter, limit: limit, deadline: deadline).map(\.node)
+        let reader = AXReader(root: window, deadline: deadline)
+        // Only one element has the focus, so there's nothing to look for after it.
+        let limit = filter.focused == true ? 1 : limit
+        return try findAll(in: window, filter: filter, limit: limit, reader: reader)
+            .map { try reader.markingFocus($0.node, of: $0.ref) }
     }
 
     /// The first element matching `filter` in any of the app's windows, or only in `windowID`
@@ -450,7 +454,9 @@ enum AccessibilityManager {
                 return children.elements.map { ($0, children.correction) }
             }
         )
-        return try found.map { try reader.node(of: $0.element, correcting: $0.correction) }
+        return try found.map {
+            try reader.markingFocus(reader.node(of: $0.element, correcting: $0.correction), of: $0.element)
+        }
     }
 
     /// System-wide hit-test: returns the topmost AXNode at a screen point across any app or

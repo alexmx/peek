@@ -245,7 +245,7 @@ struct StepRunnerTests {
         let step = #"{ "do": "expect", "title": "Name", "focused": true, "timeout": 0.05 }"#
         let nowhere = try #require(try await run(app, step).failure)
         #expect(nowhere.reason == .elementNotFound)
-        #expect(nowhere.message.hasSuffix("Nothing in the window has the focus."))
+        #expect(nowhere.message.hasSuffix("peek found no focused element in the window."))
 
         app.nodes[1].focused = true
         #expect(try await run(app, step).failure?.message.hasSuffix(#"The focus is on Button "Email"."#) == true)
@@ -253,6 +253,22 @@ struct StepRunnerTests {
         app.nodes[1].focused = false
         app.nodes[0].focused = true
         #expect(try await run(app, step).ok)
+    }
+
+    /// What earlier steps saw says nothing about the focus since, only about the label.
+    @Test
+    func losingTheFocusDoesNotDoubtTheLabel() async throws {
+        let app = FakeApp()
+        app.show("Name")
+        func detail(_ filter: String) async throws -> String? {
+            let gone = #"{ "do": "expect", \#(filter), "focused": true, "absent": true }"#
+            return try await run(app, #"{ "do": "press", "title": "Name" }, \#(gone)"#).steps.last?.detail
+        }
+        #expect(try await detail(#""title": "Name""#)?.contains("spelling") == false)
+        #expect(try await detail(#""title": "Nmae""#)?.contains("spelling") == true)
+
+        let alone = #"{ "do": "expect", "focused": true, "absent": true }"#
+        #expect(try await run(app, alone).steps.last?.detail?.contains("spelling") == false)
     }
 
     // MARK: - Absent

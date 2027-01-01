@@ -899,8 +899,26 @@ struct TreeDiffTests {
             after: [field("A", focused: false), field("B", focused: true)]
         )
         #expect(diff.added.isEmpty && diff.removed.isEmpty)
-        #expect(diff.changed.map(\.before.focused) == [true, nil])
-        #expect(diff.changed.map(\.after.focused) == [nil, true])
+        #expect(diff.changed.map(\.before.focused) == [true, false])
+        #expect(diff.changed.map(\.after.focused) == [false, true])
         #expect(diff.formatted.contains(#"~ TextField  "A"  (focused) → TextField  "A""#))
+    }
+
+    /// Each side must show what differs, or the change reads as no change.
+    @Test
+    func aChangeShowsWhatChanged() {
+        func text(length: Int, enabled: Bool = true) -> AXNode {
+            AXNode(
+                role: "StaticText", title: "Log", value: "start", description: nil, enabled: enabled, frame: nil,
+                children: [], valueTruncated: true, valueLength: length
+            )
+        }
+        let grown = TreeDiff(before: [text(length: 3000)], after: [text(length: 3005)])
+        #expect(grown.changed.count == 1)
+        #expect(grown.formatted.contains("(+2995 more chars"))
+        #expect(grown.formatted.contains("(+3000 more chars"))
+
+        let disabled = TreeDiff(before: [text(length: 3000)], after: [text(length: 3000, enabled: false)])
+        #expect(disabled.formatted.hasSuffix("(disabled)"))
     }
 }

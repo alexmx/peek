@@ -8,25 +8,8 @@ struct TreeDiff: Encodable {
     struct NodeChange: Encodable {
         let identity: String
         let role: String
-        let before: ChangeValues
-        let after: ChangeValues
-    }
-
-    struct ChangeValues: Encodable {
-        let title: String?
-        let value: String?
-        let description: String?
-        let frame: AXNode.FrameInfo?
-        /// True or left out, as in `AXNode`.
-        let focused: Bool?
-
-        init(_ node: AXNode) {
-            self.title = node.title
-            self.value = node.value
-            self.description = node.description
-            self.frame = node.frame
-            self.focused = node.focused ? true : nil
-        }
+        let before: AXNode
+        let after: AXNode
     }
 }
 
@@ -34,7 +17,7 @@ extension TreeDiff {
     /// One line per element: `+` added, `-` removed, `~` changed (before → after).
     var formatted: String {
         let lines = added.map { "+ \($0.formatted)" } + removed.map { "- \($0.formatted)" }
-            + changed.map { "~ \($0.before.formatted(as: $0.role)) → \($0.after.formatted(as: $0.role))" }
+            + changed.map { "~ \($0.before.formatted) → \($0.after.formatted)" }
         return lines.isEmpty ? "Nothing changed." : lines.joined(separator: "\n")
     }
 
@@ -125,8 +108,8 @@ extension TreeDiff {
         TreeDiff.NodeChange(
             identity: key,
             role: a.role,
-            before: TreeDiff.ChangeValues(b),
-            after: TreeDiff.ChangeValues(a)
+            before: b,
+            after: a
         )
     }
 
@@ -137,14 +120,5 @@ extension TreeDiff {
         let rMaxX = rhs.x + rhs.width
         let rMaxY = rhs.y + rhs.height
         return lhs.x < rMaxX && rhs.x < lMaxX && lhs.y < rMaxY && rhs.y < lMaxY
-    }
-}
-
-private extension TreeDiff.ChangeValues {
-    func formatted(as role: String) -> String {
-        AXNode(
-            role: role, title: title, value: value, description: description, enabled: true, frame: frame,
-            children: [], focused: focused ?? false
-        ).formatted
     }
 }

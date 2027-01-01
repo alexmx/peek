@@ -137,7 +137,8 @@ enum StepRunner {
             return Outcome(detail: describe(found))
         case let .expect(query, absent: true):
             let sawItGo = try await waitForAbsence(of: query, deadline: deadline, limit: limit, actions: actions)
-            let known = sawItGo || seen.contains(where: query.filter.matches)
+            let label = query.filter.ignoringFocus
+            let known = sawItGo || label.isEmpty || seen.contains(where: label.matches)
             return Outcome(
                 detail: "\(query.description) is gone"
                     + (known ? "" : " (it never matched earlier in this run: check the spelling)")
@@ -251,7 +252,7 @@ enum StepRunner {
             similar = elements.map { LabelSimilarity.closest(to: query.filter, in: $0) } ?? []
             if query.filter.focused == true, let elements {
                 message += elements.first(where: \.focused).map { " The focus is on \(label(of: $0))." }
-                    ?? " Nothing in the window has the focus."
+                    ?? " peek found no focused element in the window."
             }
         }
 

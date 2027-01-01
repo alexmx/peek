@@ -54,6 +54,13 @@ struct RunStepTests {
         }
         #expect(query.filter.focused == true)
         #expect(query.description == "focused")
+
+        let gone = #"{ "do": "expect", "title": "A", "focused": true, "absent": true }"#
+        guard case let .expect(query, absent: true) = try step(gone).action else {
+            Issue.record("absent was dropped")
+            return
+        }
+        #expect(query.filter.focused == true)
     }
 
     @Test
@@ -137,6 +144,8 @@ struct RunStepTests {
         (#"{ "do": "expect" }"#, "expect: needs role, title, value, desc or focused: true"),
         (#"{ "do": "expect", "focused": false }"#, "expect: needs role"),
         (#"{ "do": "press", "focused": true }"#, "unknown field 'focused'"),
+        (#"{ "do": "click", "title": "A", "focused": true }"#, "unknown field 'focused'"),
+        (#"{ "do": "scroll", "title": "A", "delta_y": 1, "focused": true }"#, "unknown field 'focused'"),
         (#"{ "do": "press", "timeout": 3 }"#, "timeout only applies to an element"),
         (#"{ "do": "press", "titel": "A" }"#, "unknown field 'titel'"),
         (#"{ "do": "press", "title": "A", "absent": true }"#, "unknown field 'absent'"),

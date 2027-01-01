@@ -10,7 +10,7 @@ struct ElementFilter {
     let value: String?
     let description: String?
     let enabled: Bool?
-    let focused: Bool?
+    var focused: Bool?
 
     init(
         role: String? = nil,
@@ -34,19 +34,25 @@ struct ElementFilter {
         role == nil && title == nil && value == nil && description == nil && focused != true
     }
 
+    /// The same filter wherever the focus is: for what was seen before it may have moved.
+    var ignoringFocus: ElementFilter {
+        var filter = self
+        filter.focused = nil
+        return filter
+    }
+
     /// The matching rules. Each attribute is read through its closure only when a filter
-    /// needs it, `focused` first and then in order, stopping at the first mismatch — so the live AX path
+    /// needs it, in that order, stopping at the first mismatch — so the live AX path
     /// (`AXBridge.elementMatches`) only pays for the attributes it checks. `role` must be
-    /// supplied without the "AX" prefix; a missing `enabled` counts as enabled.
+    /// supplied without the "AX" prefix; a missing `enabled` counts as enabled. `focused` is left
+    /// to the callers.
     func matches(
         role readRole: () throws -> String?,
         title readTitle: () throws -> String?,
         value readValue: () throws -> String?,
         description readDescription: () throws -> String?,
-        enabled readEnabled: () throws -> Bool?,
-        focused readFocused: () throws -> Bool
+        enabled readEnabled: () throws -> Bool?
     ) rethrows -> Bool {
-        if let focused, try readFocused() != focused { return false }
         if let role, try readRole() != role { return false }
         if let title,
            try readTitle()?.localizedCaseInsensitiveContains(title) != true,
@@ -74,13 +80,13 @@ struct ElementFilter {
 
     /// Match against an already-read node snapshot.
     func matches(_ node: AXNode) -> Bool {
-        matches(
+        if let focused, node.focused != focused { return false }
+        return matches(
             role: { node.role },
             title: { node.title },
             value: { node.value },
             description: { node.description },
-            enabled: { node.enabled },
-            focused: { node.focused }
+            enabled: { node.enabled }
         )
     }
 }

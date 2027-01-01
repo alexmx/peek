@@ -537,7 +537,7 @@ enum PeekTools {
 
     static let tree = MCPTool(
         name: "peek_tree",
-        description: "Inspect a window's accessibility tree (default depth 5). Prefer peek_find for labeled elements — peek_tree is for learning unfamiliar structure. Bump depth for deeply-nested apps (Xcode, System Settings)."
+        description: "Inspect a window's accessibility tree (default depth 5). Prefer peek_find for labeled elements — peek_tree is for learning unfamiliar structure. Bump depth for deeply-nested apps (Xcode, System Settings). focused=true marks the element the app has focused, if it's within the depth; peek_find focused=true finds it at any depth."
     ) { (args: TreeArgs) in
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
         let depth = args.depth ?? defaultTreeDepth

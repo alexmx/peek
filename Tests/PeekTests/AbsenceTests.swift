@@ -126,4 +126,36 @@ struct AbsenceTests {
         reader.shortenDeadline(to: 0)
         #expect(reader.deadline.hasPassed)
     }
+
+    // MARK: - Focus
+
+    private func node(focusOf reader: AXReader) throws -> AXNode {
+        try reader.markingFocus(node, of: element(of: target))
+    }
+
+    @Test
+    func theFocusIsReadOnceAndOnlyWhenAskedFor() throws {
+        var reads = 0
+        let reader = AXReader(target: target) { app, _ in
+            reads += 1
+            return app
+        }
+        _ = try? reader.node(of: element(of: target))
+        #expect(reads == 0)
+        #expect(try node(focusOf: reader).focused)
+        #expect(try !reader.markingFocus(node, of: element(of: other)).focused)
+        #expect(try !reader.matches(element(of: target), ElementFilter(focused: false)))
+        #expect(reads == 1)
+    }
+
+    /// Neither "focused" nor "not focused" may match on a guess.
+    @Test(arguments: [true, false])
+    func anUnansweredFocusIsNotTakenForBeingElsewhere(focused: Bool) throws {
+        let reader = AXReader(target: target) { _, _ in throw PeekError.elementNotResponding }
+        #expect(throws: PeekError.self) {
+            try reader.matches(element(of: target), ElementFilter(focused: focused))
+        }
+        #expect(try !node(focusOf: reader).focused)
+        #expect(!reader.skippedAny)
+    }
 }

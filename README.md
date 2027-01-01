@@ -37,7 +37,7 @@ peek action --app Calculator --do Press --role Button --title 5 --verify diff --
 {
   "action": [{"role":"Button","description":"5", ...}],
   "diff": {
-    "changed": [{"role":"StaticText","before":{"value":"‎0"},"after":{"value":"‎5"}}],
+    "changed": [{"role":"StaticText","before":{"role":"StaticText","value":"‎0"},"after":{"role":"StaticText","value":"‎5"}}],
     "added":   [{"role":"Button","description":"Clear"}],
     "removed": [{"role":"Button","description":"All Clear"}]
   }

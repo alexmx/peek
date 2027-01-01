@@ -14,12 +14,19 @@ final class AXReader {
     /// Whether anything was passed over, so a search that found nothing may have missed it.
     private(set) var skippedAny = false
     /// The target's focused element, read once, when first needed. Nil until then.
-    private var focus: AXUIElement??
+    private var focus: Result<AXUIElement?, PeekError>?
+    private let readFocus: FocusRead
 
-    /// `target` is the app whose silence ends the walk.
-    init(target: pid_t, deadline: AXDeadline = AXDeadline()) {
+    typealias FocusRead = (_ app: AXUIElement, _ patience: TimeInterval) throws -> AXUIElement?
+
+    /// `target` is the app whose silence ends the walk. `readFocus` is replaced in tests.
+    init(
+        target: pid_t, deadline: AXDeadline = AXDeadline(),
+        readFocus: @escaping FocusRead = { try AXBridge.focusedElement(of: $0, patience: $1) }
+    ) {
         self.target = target
         self.deadline = deadline
+        self.readFocus = readFocus
     }
 
     /// Bring the deadline forward to `seconds` from now, unless it's sooner already.
@@ -33,20 +40,35 @@ final class AXReader {
     }
 
     func node(of element: AXUIElement, correcting correction: TouchHost.FrameCorrection? = nil) throws -> AXNode {
-        var node = try read(element, otherwise: AXBridge.unansweredNode) {
+        try read(element, otherwise: AXBridge.unansweredNode) {
             try AXBridge.nodeFromElement(element, correcting: correction, patience: $0)
         }
-        node.focused = try isFocused(element)
+    }
+
+    /// `node`, read from `element`, marked if that's the focused element. For nodes that are
+    /// reported; when the focus goes unanswered, none is marked.
+    func markingFocus(_ node: AXNode, of element: AXUIElement) throws -> AXNode {
+        var node = node
+        do {
+            node.focused = try isFocused(element)
+        } catch PeekError.elementNotResponding {
+            node.focused = false
+        }
         return node
     }
 
-    /// Whether `element` is the one the target has focused.
-    func isFocused(_ element: AXUIElement) throws -> Bool {
+    /// Whether `element` is the one the target has focused. Throws `elementNotResponding` when
+    /// the app doesn't say, so an unknown focus isn't taken for being elsewhere.
+    private func isFocused(_ element: AXUIElement) throws -> Bool {
         if focus == nil {
-            let app = AXBridge.application(pid: target)
-            focus = try .some(read(app, otherwise: nil) { try AXBridge.focusedElement(of: app, patience: $0) })
+            try deadline.check()
+            do {
+                focus = try .success(readFocus(AXBridge.application(pid: target), AXBridge.defaultPatience))
+            } catch PeekError.elementNotResponding {
+                focus = .failure(.elementNotResponding)
+            }
         }
-        guard case let focused?? = focus else { return false }
+        guard let focused = try focus?.get() else { return false }
         return CFEqual(focused, element)
     }
 
@@ -63,10 +85,11 @@ final class AXReader {
         try read(element, otherwise: []) { try AXBridge.children(of: element, patience: $0) ?? [] }
     }
 
+    /// Throws `elementNotResponding` when `filter` asks about the focus and the app doesn't say.
     func matches(_ element: AXUIElement, _ filter: ElementFilter) throws -> Bool {
-        try read(element, otherwise: false) {
-            try AXBridge.elementMatches(element, filter, isFocused: { try isFocused(element) }, patience: $0)
-        }
+        // First, and outside `read`, which would take an unknown focus for a mismatch.
+        if let focused = filter.focused, try isFocused(element) != focused { return false }
+        return try read(element, otherwise: false) { try AXBridge.elementMatches(element, filter, patience: $0) }
     }
 
     func menuShortcut(of element: AXUIElement) throws -> String? {

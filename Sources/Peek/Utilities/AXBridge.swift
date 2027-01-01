@@ -465,12 +465,12 @@ enum AXBridge {
     }
 
     /// Check whether an element matches `filter` without building a full AXNode — only
-    /// the attributes the active filters need are read (see `ElementFilter.matches`).
+    /// the attributes the active filters need are read (see `ElementFilter.matches`). The focus
+    /// isn't an element's own attribute: `AXReader.matches` checks it.
     /// Throws like `answer`, so no answer isn't taken for a mismatch.
     static func elementMatches(
         _ element: AXUIElement,
         _ filter: ElementFilter,
-        isFocused: () throws -> Bool,
         patience: TimeInterval = defaultPatience
     ) throws -> Bool {
         func read(_ key: String) throws -> String? {
@@ -481,8 +481,7 @@ enum AXBridge {
             title: { try read(kAXTitleAttribute) },
             value: { try displayValue(value: read(kAXValueAttribute), statusLabel: read(statusLabelAttribute)) },
             description: { try read(kAXDescriptionAttribute) },
-            enabled: { try (attribute(kAXEnabledAttribute, of: element, patience: patience) as? NSNumber)?.boolValue },
-            focused: isFocused
+            enabled: { try (attribute(kAXEnabledAttribute, of: element, patience: patience) as? NSNumber)?.boolValue }
         )
     }
 
