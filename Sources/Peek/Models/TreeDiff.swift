@@ -48,8 +48,9 @@ extension TreeDiff {
         var changed: [TreeDiff.NodeChange] = []
         for key in commonKeys.sorted() {
             guard let b = beforeByID[key]?.first, let a = afterByID[key]?.first else { continue }
-            if b != a {
-                changed.append(Self.makeChange(key: key, before: b, after: a))
+            // Equal text means a difference that doesn't show, such as no value and an empty one.
+            if b != a, b.formatted != a.formatted {
+                changed.append(NodeChange(identity: key, role: a.role, before: b, after: a))
             }
         }
 
@@ -71,7 +72,7 @@ extension TreeDiff {
                     && Self.labelsCompatible(r, added[i])
             }) {
                 pairedAddedIndices.insert(idx)
-                changed.append(Self.makeChange(key: r.identity, before: r, after: added[idx]))
+                changed.append(NodeChange(identity: r.identity, role: r.role, before: r, after: added[idx]))
             } else {
                 stillRemoved.append(r)
             }
@@ -102,15 +103,6 @@ extension TreeDiff {
         if let ta = a.title, let tb = b.title, ta != tb { return false }
         if let da = a.description, let db = b.description, da != db { return false }
         return true
-    }
-
-    private static func makeChange(key: String, before b: AXNode, after a: AXNode) -> TreeDiff.NodeChange {
-        TreeDiff.NodeChange(
-            identity: key,
-            role: a.role,
-            before: b,
-            after: a
-        )
     }
 
     private static func framesOverlap(_ lhs: AXNode.FrameInfo?, _ rhs: AXNode.FrameInfo?) -> Bool {

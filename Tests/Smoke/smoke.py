@@ -147,9 +147,12 @@ class MCP:
     def receive(self):
         return json.loads(self.server.stdout.readline())
 
-    def run(self, plan):
-        self.send("tools/call", {"name": "peek_run", "arguments": plan})
+    def call(self, tool, arguments):
+        self.send("tools/call", {"name": tool, "arguments": arguments})
         return self.receive()["result"]
+
+    def run(self, plan):
+        return self.call("peek_run", plan)
 
     def close(self):
         self.server.stdin.close()
@@ -549,6 +552,15 @@ def the_focused_element_is_reported(smoke):
     found = peek("find", "--focused")
     check([n["role"] for n in found] == ["TextField"] and found[0]["focused"], "wrong focused element", found)
     check(marked(peek("tree")) == found, "tree marks something else", found)
+
+    mcp = MCP(smoke.peek)
+    try:
+        waited = mcp.call("peek_wait", {"pid": pid, "focused": True, "timeout": 0.5})
+        check(json.loads(waited["content"][0]["text"])["role"] == "TextField", "peek_wait took another element", waited)
+        waited = mcp.call("peek_wait", {"pid": pid, "role": "Button", "focused": True, "timeout": 0.5})
+        check(waited["isError"], "peek_wait passed for an element without the focus", waited)
+    finally:
+        mcp.close()
 
     code, report, _ = smoke.run({"pid": pid, "steps": [
         {"do": "key", "key": "tab"}, expect(role="TextField", focused=True, timeout=0.3),

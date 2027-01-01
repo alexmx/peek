@@ -489,6 +489,10 @@ enum PeekTools {
         var value: String?
         @InputProperty("Description-only filter (case-insensitive substring).")
         var desc: String?
+        @InputProperty("Filter by enabled state. true = only enabled, false = only disabled. Omit for both.")
+        var enabled: Bool?
+        @InputProperty("true = wait for the focus to be on an element matching the other filters, or on any")
+        var focused: Bool?
         @InputProperty("Max seconds to wait (default: 30).")
         var timeout: Double?
         @InputProperty("Seconds between AX polls (default: 0.2, minimum 0.05)")
@@ -547,7 +551,7 @@ enum PeekTools {
 
     static let find = MCPTool(
         name: "peek_find",
-        description: "Search UI elements by role/title/value/description (read-only). Pass limit=1 for existence checks. title matches AXTitle OR AXDescription. Xcode Device Hub windows include the simulated iOS app's elements, with on-screen frames (except upside-down portrait). Each match is a flat node (no subtree); focused=true marks the one the app has focused, and is the filter to find it. To interact with a match, call peek_action with the same filters — do NOT peek_find then peek_click. Use to pre-read state before peek_wait/peek_click/peek_action so you target labels that actually exist."
+        description: "Search UI elements by role/title/value/description (read-only). Pass limit=1 for existence checks. title matches AXTitle OR AXDescription. Xcode Device Hub windows include the simulated iOS app's elements, with on-screen frames (except upside-down portrait). Each match is a flat node (no subtree); focused=true marks the one the app has focused, and is the filter to find it. To interact with a match, call peek_action with the same role/title/value/desc (it takes no enabled or focused) — do NOT peek_find then peek_click. Use to pre-read state before peek_wait/peek_click/peek_action so you target labels that actually exist."
     ) { (args: FindArgs) in
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
         if let x = args.x, let y = args.y {
@@ -805,7 +809,10 @@ enum PeekTools {
         let timeout = args.timeout ?? 30.0
         let poll = max(args.poll ?? 0.2, 0.05)
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
-        let filter = ElementFilter(role: args.role, title: args.title, value: args.value, description: args.desc)
+        let filter = ElementFilter(
+            role: args.role, title: args.title, value: args.value,
+            description: args.desc, enabled: args.enabled, focused: args.focused
+        )
         // Progress is elapsed seconds out of the timeout, sent once per whole
         // second rather than every poll. A no-op unless the client asked for it.
         var reportedSeconds = 0

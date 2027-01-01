@@ -59,7 +59,7 @@ Pass `--limit N` to stop after N matches (`--limit 1` for existence checks — b
 
 `--focused` (alone or with other filters) finds the element the app has focused, which gets the keys while the app has the keyboard; `find` and `tree` mark it `focused`. Check it before typing when a wrong field would matter. Some apps report none.
 
-To interact with a match, call `peek action` with the same filters — don't `peek find` then `peek click`.
+To interact with a match, call `peek action` with the same `--role`/`--title`/`--value`/`--desc` (it takes no `--enabled` or `--focused`) — don't `peek find` then `peek click`.
 
 ### `peek text` — read an element's full text content
 

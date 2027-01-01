@@ -202,6 +202,7 @@ enum AccessibilityManager {
     ) throws -> [AXNode] {
         let window = try resolveWindow(pid: pid, windowID: windowID)
         let reader = AXReader(root: window, deadline: deadline)
+        try reader.loadFocus()
         // Only one element has the focus, so there's nothing to look for after it.
         let limit = filter.focused == true ? 1 : limit
         return try findAll(in: window, filter: filter, limit: limit, reader: reader)
@@ -446,6 +447,7 @@ enum AccessibilityManager {
         let window = try resolveWindow(pid: pid, windowID: windowID)
         let walk = Walk(root: window, reader: AXReader(root: window, deadline: AXDeadline()))
         let reader = walk.reader
+        try reader.loadFocus()
         let found = try deepest(
             in: (element: window, correction: TouchHost.FrameCorrection?.none), x: x, y: y,
             placement: { try reader.placement(of: $0.element, correcting: $0.correction) },

@@ -921,4 +921,18 @@ struct TreeDiffTests {
         let disabled = TreeDiff(before: [text(length: 3000)], after: [text(length: 3000, enabled: false)])
         #expect(disabled.formatted.hasSuffix("(disabled)"))
     }
+
+    /// An app can leave out in one snapshot what it gives as "enabled" or empty in the other.
+    @Test
+    func aDifferenceThatDoesNotShowIsNoChange() {
+        func button(value: String?, enabled: Bool?) -> AXNode {
+            AXNode(
+                role: "Button", title: "Save", value: value, description: nil, enabled: enabled, frame: nil,
+                children: []
+            )
+        }
+        let plain = button(value: nil, enabled: nil)
+        #expect(TreeDiff(before: [plain], after: [button(value: nil, enabled: true)]).changed.isEmpty)
+        #expect(TreeDiff(before: [plain], after: [button(value: "", enabled: nil)]).changed.isEmpty)
+    }
 }
