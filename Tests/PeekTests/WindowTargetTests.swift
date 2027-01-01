@@ -310,7 +310,7 @@ struct WindowTargetTests {
     @Test
     func findWindowByPIDNotFound() {
         #expect(throws: ValidationError.self) {
-            try WindowTarget.findWindow(in: testWindows, pid: 9999)
+            try WindowTarget.findWindow(in: testWindows, pid: .max)
         }
     }
 
@@ -378,8 +378,9 @@ struct WindowTargetTests {
 
     @Test
     func findWindowEmptyListPID() {
+        // As above, no live process may match: macOS never gives out an ID this high.
         #expect(throws: ValidationError.self) {
-            try WindowTarget.findWindow(in: [], pid: 1001)
+            try WindowTarget.findWindow(in: [], pid: .max)
         }
     }
 
