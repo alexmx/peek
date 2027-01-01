@@ -238,7 +238,7 @@ enum StepRunner {
         number: Int,
         actions: RunActions
     ) async -> RunReport.Failure {
-        let (reason, message): (RunReport.Reason, String) = switch error {
+        var (reason, message): (RunReport.Reason, String) = switch error {
         case let error as StepError: (error.reason, error.message)
         case is CancellationError: (.cancelled, "The run was cancelled.")
         case PeekError.appNotResponding: (.appNotResponding, error.localizedDescription)
@@ -247,7 +247,12 @@ enum StepRunner {
 
         var similar: [LabelSimilarity.Suggestion] = []
         if reason == .elementNotFound, let query = step.query {
-            similar = await (try? actions.elements()).map { LabelSimilarity.closest(to: query.filter, in: $0) } ?? []
+            let elements = try? await actions.elements()
+            similar = elements.map { LabelSimilarity.closest(to: query.filter, in: $0) } ?? []
+            if query.filter.focused == true, let elements {
+                message += elements.first(where: \.focused).map { " The focus is on \(label(of: $0))." }
+                    ?? " Nothing in the window has the focus."
+            }
         }
 
         var screenshot: String?

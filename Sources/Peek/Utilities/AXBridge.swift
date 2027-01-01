@@ -302,6 +302,14 @@ enum AXBridge {
         try elementAttribute(kAXFocusedWindowAttribute, of: application(pid: pid)).flatMap(cgWindowID)
     }
 
+    /// The element an app has focused, whether or not it has the keyboard; nil when it names
+    /// none. An element's own AXFocused doesn't tell: tables set it on many cells at once.
+    static func focusedElement(
+        of app: AXUIElement, patience: TimeInterval = defaultPatience
+    ) throws -> AXUIElement? {
+        try elementAttribute(kAXFocusedUIElementAttribute, of: app, patience: patience)
+    }
+
     static func cgWindowID(of element: AXUIElement) -> CGWindowID? {
         var id: CGWindowID = 0
         return _AXUIElementGetWindow(element, &id) == .success ? id : nil
@@ -462,6 +470,7 @@ enum AXBridge {
     static func elementMatches(
         _ element: AXUIElement,
         _ filter: ElementFilter,
+        isFocused: () throws -> Bool,
         patience: TimeInterval = defaultPatience
     ) throws -> Bool {
         func read(_ key: String) throws -> String? {
@@ -472,7 +481,8 @@ enum AXBridge {
             title: { try read(kAXTitleAttribute) },
             value: { try displayValue(value: read(kAXValueAttribute), statusLabel: read(statusLabelAttribute)) },
             description: { try read(kAXDescriptionAttribute) },
-            enabled: { try (attribute(kAXEnabledAttribute, of: element, patience: patience) as? NSNumber)?.boolValue }
+            enabled: { try (attribute(kAXEnabledAttribute, of: element, patience: patience) as? NSNumber)?.boolValue },
+            focused: isFocused
         )
     }
 

@@ -12,6 +12,8 @@ struct AXNode: Encodable, Equatable {
     /// `valueLength` is the full character count; fetch the rest with `peek text`.
     let valueTruncated: Bool?
     let valueLength: Int?
+    /// Whether it's the element its app has focused; see `AXReader.isFocused`.
+    var focused: Bool
 
     struct FrameInfo: Encodable, Equatable {
         let x: Int
@@ -29,7 +31,8 @@ struct AXNode: Encodable, Equatable {
         frame: FrameInfo?,
         children: [AXNode],
         valueTruncated: Bool? = nil,
-        valueLength: Int? = nil
+        valueLength: Int? = nil,
+        focused: Bool = false
     ) {
         self.role = role
         self.title = title
@@ -40,6 +43,7 @@ struct AXNode: Encodable, Equatable {
         self.children = children
         self.valueTruncated = valueTruncated
         self.valueLength = valueLength
+        self.focused = focused
     }
 
     func encode(to encoder: Encoder) throws {
@@ -50,6 +54,9 @@ struct AXNode: Encodable, Equatable {
         try container.encodeIfPresent(description, forKey: .description)
         if enabled == false {
             try container.encode(false, forKey: .enabled)
+        }
+        if focused {
+            try container.encode(true, forKey: .focused)
         }
         if let frame, frame.x != 0 || frame.y != 0 || frame.width != 0 || frame.height != 0 {
             try container.encode(frame, forKey: .frame)
@@ -64,7 +71,7 @@ struct AXNode: Encodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case role, title, value, description, enabled, frame, children, valueTruncated, valueLength
+        case role, title, value, description, enabled, focused, frame, children, valueTruncated, valueLength
     }
 
     /// Single-line text representation: `Role  "title"  value="val"  desc="desc"  (x, y) WxH`
@@ -76,6 +83,7 @@ struct AXNode: Encodable, Equatable {
            let n = valueLength { line += "  (+\(n - (value?.count ?? 0)) more chars; peek text)" }
         if let d = description, !d.isEmpty { line += "  desc=\"\(d)\"" }
         if enabled == false { line += "  (disabled)" }
+        if focused { line += "  (focused)" }
         if let f = frame {
             line += "  \(f.text)"
         }
@@ -110,7 +118,8 @@ struct AXNode: Encodable, Equatable {
             frame: frame,
             children: [],
             valueTruncated: valueTruncated,
-            valueLength: valueLength
+            valueLength: valueLength,
+            focused: focused
         )
     }
 

@@ -180,7 +180,8 @@ enum AccessibilityManager {
             description: base.description,
             enabled: base.enabled,
             frame: base.frame,
-            children: childNodes
+            children: childNodes,
+            focused: base.focused
         )
     }
 

@@ -566,4 +566,24 @@ struct AXNodeTests {
             └── Row
         """)
     }
+
+    // MARK: - Focus
+
+    @Test
+    func focusIsReportedOnlyWhereItIs() throws {
+        var node = sampleNode
+        #expect(try !String(decoding: JSONEncoder().encode(node), as: UTF8.self).contains("focused"))
+        #expect(!node.formatted.contains("focused"))
+        #expect(!ElementFilter(focused: true).matches(node))
+        #expect(ElementFilter(focused: false).matches(node))
+
+        node.focused = true
+        #expect(try String(decoding: JSONEncoder().encode(node), as: UTF8.self).contains(#""focused":true"#))
+        #expect(node.formatted.contains("(focused)"))
+        #expect(node.flattened.first?.focused == true)
+        #expect(ElementFilter(focused: true).matches(node))
+        #expect(!ElementFilter(role: "Slider", focused: true).matches(node))
+        #expect(!ElementFilter(focused: true).isEmpty)
+        #expect(ElementFilter(focused: false).isEmpty)
+    }
 }

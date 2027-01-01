@@ -21,7 +21,8 @@ struct RunCommand: AsyncParsableCommand {
         expect, press: role, title, value, desc; timeout in seconds (default 2). expect takes \
         absent: true to wait until none of the app's windows has the element (background \
         tabs and windows on another Space can't be read; a window macOS lists but can't read, \
-        such as an app's last window closed but kept, fails the step).
+        such as an app's last window closed but kept, fails the step), and focused: true for the \
+        element the app has focused, alone or with the others.
         click, scroll: an element as above, at its centre plus dx/dy, or x and y. click also takes \
         button, count and modifiers; scroll takes delta_y and delta_x. Scroll a ScrollArea, not its \
         content: the centre of long content is usually off screen.

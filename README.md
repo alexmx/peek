@@ -134,7 +134,7 @@ All commands accept `--format json` (default for MCP) or `--format toon` (token-
 | Command | Description | Key options |
 |---|---|---|
 | `tree` | Accessibility tree of a window | `--depth N` |
-| `find` | Search elements by AX attributes or hit-test | `--role`, `--title` (matches AXTitle OR AXDescription), `--value`, `--desc`, `--enabled true\|false`; `--x --y` for hit-test; `--limit N` (use `--limit 1` for existence checks) |
+| `find` | Search elements by AX attributes or hit-test | `--role`, `--title` (matches AXTitle OR AXDescription), `--value`, `--desc`, `--enabled true\|false`, `--focused` (the element the app has focused); `--x --y` for hit-test; `--limit N` (use `--limit 1` for existence checks) |
 | `text` | Read an element's full text, incl. parameterized (NavigableStaticText) text `find`/`tree` show as empty | `--role`/`--title`/`--value`/`--desc` to select; `--offset --length` to page; `--bounds` (screen rect of the range), `--selection` (caret/selection range), `--substring TEXT` (locate by content, pairs with `--bounds`) |
 | `menu` | Inspect or click menu bar items | `--find QUERY`, `--path "Menu > Submenu"`, `--click TITLE` or `--click "Menu > Item"` (combine with `--path` to scope), `--extras` (status-item / menu bar extra bar; lists each item's screen position, or that it's hidden) |
 
@@ -175,7 +175,7 @@ The target is exactly one of `app`, `pid` or `window_id`. Elements are matched b
 
 | Step | Does | Fields |
 |---|---|---|
-| `expect` | Waits for an element, or with `absent: true` until none of the app's windows has it (background tabs and windows on another Space can't be read; a window macOS lists but can't read fails the step, including an app's last window closed but kept in memory) | element |
+| `expect` | Waits for an element, or with `absent: true` until none of the app's windows has it (background tabs and windows on another Space can't be read; a window macOS lists but can't read fails the step, including an app's last window closed but kept in memory). `focused: true` asks for the element the app has focused | element, `absent`, `focused` |
 | `press` | Presses the element. If the app answers with a general failure, which it can when the press worked, the step passes with a note: follow it with an `expect` | element |
 | `click` | Clicks the element's centre, or a screen point | element with optional `dx`, `dy`; or `x`, `y`; `button`, `count`, `modifiers` |
 | `scroll` | Scrolls there. Use the `ScrollArea`: the centre of long content is usually off screen | element or point as for `click`; `delta_y` and/or `delta_x` |

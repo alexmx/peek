@@ -885,4 +885,22 @@ struct TreeDiffTests {
         #expect(diff.changed[0].before.frame?.width == 50)
         #expect(diff.changed[0].after.frame?.width == 100)
     }
+
+    @Test
+    func aFocusMoveIsAChange() {
+        func field(_ title: String, focused: Bool) -> AXNode {
+            AXNode(
+                role: "TextField", title: title, value: nil, description: nil, enabled: true, frame: nil,
+                children: [], focused: focused
+            )
+        }
+        let diff = TreeDiff(
+            before: [field("A", focused: true), field("B", focused: false)],
+            after: [field("A", focused: false), field("B", focused: true)]
+        )
+        #expect(diff.added.isEmpty && diff.removed.isEmpty)
+        #expect(diff.changed.map(\.before.focused) == [true, nil])
+        #expect(diff.changed.map(\.after.focused) == [nil, true])
+        #expect(diff.formatted.contains(#"~ TextField  "A"  (focused) → TextField  "A""#))
+    }
 }

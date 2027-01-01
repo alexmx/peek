@@ -10,29 +10,32 @@ struct ElementFilter {
     let value: String?
     let description: String?
     let enabled: Bool?
+    let focused: Bool?
 
     init(
         role: String? = nil,
         title: String? = nil,
         value: String? = nil,
         description: String? = nil,
-        enabled: Bool? = nil
+        enabled: Bool? = nil,
+        focused: Bool? = nil
     ) {
         self.role = role.map(AXBridge.stripAXPrefix)
         self.title = title
         self.value = value
         self.description = description
         self.enabled = enabled
+        self.focused = focused
     }
 
-    /// True when no role/title/value/description filter is set. `enabled` alone only
-    /// narrows a search, so it doesn't count.
+    /// True when nothing set says which element is meant: a role, title, value or description,
+    /// or having the focus. `enabled`, or not having the focus, only narrows a search.
     var isEmpty: Bool {
-        role == nil && title == nil && value == nil && description == nil
+        role == nil && title == nil && value == nil && description == nil && focused != true
     }
 
     /// The matching rules. Each attribute is read through its closure only when a filter
-    /// needs it, in that order, stopping at the first mismatch — so the live AX path
+    /// needs it, `focused` first and then in order, stopping at the first mismatch — so the live AX path
     /// (`AXBridge.elementMatches`) only pays for the attributes it checks. `role` must be
     /// supplied without the "AX" prefix; a missing `enabled` counts as enabled.
     func matches(
@@ -40,8 +43,10 @@ struct ElementFilter {
         title readTitle: () throws -> String?,
         value readValue: () throws -> String?,
         description readDescription: () throws -> String?,
-        enabled readEnabled: () throws -> Bool?
+        enabled readEnabled: () throws -> Bool?,
+        focused readFocused: () throws -> Bool
     ) rethrows -> Bool {
+        if let focused, try readFocused() != focused { return false }
         if let role, try readRole() != role { return false }
         if let title,
            try readTitle()?.localizedCaseInsensitiveContains(title) != true,
@@ -74,7 +79,8 @@ struct ElementFilter {
             title: { node.title },
             value: { node.value },
             description: { node.description },
-            enabled: { node.enabled }
+            enabled: { node.enabled },
+            focused: { node.focused }
         )
     }
 }

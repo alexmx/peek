@@ -82,6 +82,7 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
 
         write("pid \(ProcessInfo.processInfo.processIdentifier)")
         window.makeKeyAndOrderFront(nil)
+        field.nextKeyView = text // Where Tab goes. Showing the window resets it.
         NSApp.activate()
     }
 

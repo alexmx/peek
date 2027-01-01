@@ -235,6 +235,26 @@ struct StepRunnerTests {
         #expect(try await run(app, #"{ "do": "expect", "title": "A" }"#).summary == "OK, 1 step(s)")
     }
 
+    // MARK: - Focused
+
+    /// The label is there, so "nothing matched" alone would read as a contradiction.
+    @Test
+    func aMissingFocusSaysWhereItIs() async throws {
+        let app = FakeApp()
+        app.show("Name", "Email")
+        let step = #"{ "do": "expect", "title": "Name", "focused": true, "timeout": 0.05 }"#
+        let nowhere = try #require(try await run(app, step).failure)
+        #expect(nowhere.reason == .elementNotFound)
+        #expect(nowhere.message.hasSuffix("Nothing in the window has the focus."))
+
+        app.nodes[1].focused = true
+        #expect(try await run(app, step).failure?.message.hasSuffix(#"The focus is on Button "Email"."#) == true)
+
+        app.nodes[1].focused = false
+        app.nodes[0].focused = true
+        #expect(try await run(app, step).ok)
+    }
+
     // MARK: - Absent
 
     private let absent = #"{ "do": "expect", "title": "Sheet", "absent": true, "timeout": 0.05 }"#

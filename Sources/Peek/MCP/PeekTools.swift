@@ -169,6 +169,10 @@ enum PeekTools {
         var desc: String?
         @InputProperty("Filter by enabled state. true = only enabled, false = only disabled. Omit for both.")
         var enabled: Bool?
+        @InputProperty(
+            "true = only the element the app has focused, where its keys go while it has the keyboard; false = all others. Works alone"
+        )
+        var focused: Bool?
         @InputProperty("Hit-test X screen coordinate (use with y instead of filters)")
         var x: Int?
         @InputProperty("Hit-test Y screen coordinate (use with x instead of filters)")
@@ -543,7 +547,7 @@ enum PeekTools {
 
     static let find = MCPTool(
         name: "peek_find",
-        description: "Search UI elements by role/title/value/description (read-only). Pass limit=1 for existence checks. title matches AXTitle OR AXDescription. Xcode Device Hub windows include the simulated iOS app's elements, with on-screen frames (except upside-down portrait). Each match is a flat node (no subtree). To interact with a match, call peek_action with the same filters — do NOT peek_find then peek_click. Use to pre-read state before peek_wait/peek_click/peek_action so you target labels that actually exist."
+        description: "Search UI elements by role/title/value/description (read-only). Pass limit=1 for existence checks. title matches AXTitle OR AXDescription. Xcode Device Hub windows include the simulated iOS app's elements, with on-screen frames (except upside-down portrait). Each match is a flat node (no subtree); focused=true marks the one the app has focused, and is the filter to find it. To interact with a match, call peek_action with the same filters — do NOT peek_find then peek_click. Use to pre-read state before peek_wait/peek_click/peek_action so you target labels that actually exist."
     ) { (args: FindArgs) in
         let (windowID, pid) = try await resolveWindow(windowID: args.window_id, app: args.app, pid: args.pid)
         if let x = args.x, let y = args.y {
@@ -556,7 +560,7 @@ enum PeekTools {
                 pid: pid, windowID: windowID,
                 filter: ElementFilter(
                     role: args.role, title: args.title, value: args.value,
-                    description: args.desc, enabled: args.enabled
+                    description: args.desc, enabled: args.enabled, focused: args.focused
                 ),
                 limit: args.limit
             )
@@ -855,6 +859,9 @@ enum PeekTools {
                     "timeout": .number("Seconds to wait for the element (default 2)"),
                     "absent": .boolean(
                         "expect: wait until none of the app's windows has the element. Background tabs and windows on another Space can't be read; a window macOS lists but can't read (an app's last window closed but kept) fails the step"
+                    ),
+                    "focused": .boolean(
+                        "expect: true = the element must be the one the app has focused, false = must not be. true works alone"
                     ),
                     "x": .integer("click/scroll: screen X, instead of an element"),
                     "y": .integer("click/scroll: screen Y, instead of an element"),

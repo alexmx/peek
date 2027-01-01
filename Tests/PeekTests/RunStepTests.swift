@@ -47,6 +47,16 @@ struct RunStepTests {
     }
 
     @Test
+    func expectCanAskForTheFocusAlone() throws {
+        guard case let .expect(query, _) = try step(#"{ "do": "expect", "focused": true }"#).action else {
+            Issue.record("not an expect")
+            return
+        }
+        #expect(query.filter.focused == true)
+        #expect(query.description == "focused")
+    }
+
+    @Test
     func clickOnAnElementKeepsItsOffsetAndOptions() throws {
         let json = """
         { "do": "click", "role": "Cell", "dx": 5, "dy": -3, "timeout": 7, "button": "Right", "count": 2,
@@ -124,7 +134,9 @@ struct RunStepTests {
     @Test(arguments: [
         (#"{ "do": "prss", "title": "A" }"#, "Invalid do 'prss'"),
         (#"{ "title": "A" }"#, "Missing do"),
-        (#"{ "do": "expect" }"#, "expect: needs role, title, value or desc"),
+        (#"{ "do": "expect" }"#, "expect: needs role, title, value, desc or focused: true"),
+        (#"{ "do": "expect", "focused": false }"#, "expect: needs role"),
+        (#"{ "do": "press", "focused": true }"#, "unknown field 'focused'"),
         (#"{ "do": "press", "timeout": 3 }"#, "timeout only applies to an element"),
         (#"{ "do": "press", "titel": "A" }"#, "unknown field 'titel'"),
         (#"{ "do": "press", "title": "A", "absent": true }"#, "unknown field 'absent'"),

@@ -82,7 +82,8 @@ struct RunStep: Decodable {
                 filter.role.map { "role \($0)" },
                 filter.title.map { "title \"\($0)\"" },
                 filter.value.map { "value \"\($0)\"" },
-                filter.description.map { "desc \"\($0)\"" }
+                filter.description.map { "desc \"\($0)\"" },
+                filter.focused.map { $0 ? "focused" : "not focused" }
             ].compactMap(\.self).joined(separator: ", ")
         }
     }
@@ -146,7 +147,7 @@ struct RunStep: Decodable {
     static let fieldNames = CodingKeys.allCases.map(\.rawValue)
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case `do`, role, title, value, desc, timeout, absent
+        case `do`, role, title, value, desc, timeout, absent, focused
         case x, y, dx, dy, button, count, modifiers
         case deltaX = "delta_x", deltaY = "delta_y"
         case text, key, output
@@ -157,7 +158,7 @@ struct RunStep: Decodable {
         let query: [CodingKeys] = [.role, .title, .value, .desc, .timeout]
         let spot: [CodingKeys] = query + [.x, .y, .dx, .dy]
         return switch kind {
-        case .expect: query + [.absent]
+        case .expect: query + [.absent, .focused]
         case .press: query
         case .click: spot + [.button, .count, .modifiers]
         case .scroll: spot + [.deltaX, .deltaY]
@@ -188,7 +189,7 @@ struct RunStep: Decodable {
         switch kind {
         case .expect:
             return try .expect(
-                requiredQuery(from: container),
+                requiredQuery(from: container, orFocused: true),
                 absent: container.decodeIfPresent(Bool.self, forKey: .absent) ?? false
             )
         case .press:
@@ -226,7 +227,8 @@ struct RunStep: Decodable {
             role: optionalText(.role, from: container),
             title: optionalText(.title, from: container),
             value: optionalText(.value, from: container),
-            description: optionalText(.desc, from: container)
+            description: optionalText(.desc, from: container),
+            focused: container.decodeIfPresent(Bool.self, forKey: .focused)
         )
         let timeout = try container.decodeIfPresent(Double.self, forKey: .timeout)
         if let timeout, !(timeout > 0 && timeout <= StepRunner.timeLimit) {
@@ -239,9 +241,11 @@ struct RunStep: Decodable {
         return Query(filter: filter, timeout: timeout ?? Query.defaultTimeout)
     }
 
-    private static func requiredQuery(from container: KeyedDecodingContainer<CodingKeys>) throws -> Query {
+    private static func requiredQuery(
+        from container: KeyedDecodingContainer<CodingKeys>, orFocused: Bool = false
+    ) throws -> Query {
         guard let query = try query(from: container) else {
-            throw PeekError.invalidRun("needs role, title, value or desc.")
+            throw PeekError.invalidRun("needs role, title, value\(orFocused ? ", desc or focused: true" : " or desc").")
         }
         return query
     }

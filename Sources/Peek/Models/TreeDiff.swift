@@ -17,6 +17,16 @@ struct TreeDiff: Encodable {
         let value: String?
         let description: String?
         let frame: AXNode.FrameInfo?
+        /// True or left out, as in `AXNode`.
+        let focused: Bool?
+
+        init(_ node: AXNode) {
+            self.title = node.title
+            self.value = node.value
+            self.description = node.description
+            self.frame = node.frame
+            self.focused = node.focused ? true : nil
+        }
     }
 }
 
@@ -115,8 +125,8 @@ extension TreeDiff {
         TreeDiff.NodeChange(
             identity: key,
             role: a.role,
-            before: TreeDiff.ChangeValues(title: b.title, value: b.value, description: b.description, frame: b.frame),
-            after: TreeDiff.ChangeValues(title: a.title, value: a.value, description: a.description, frame: a.frame)
+            before: TreeDiff.ChangeValues(b),
+            after: TreeDiff.ChangeValues(a)
         )
     }
 
@@ -134,7 +144,7 @@ private extension TreeDiff.ChangeValues {
     func formatted(as role: String) -> String {
         AXNode(
             role: role, title: title, value: value, description: description, enabled: true, frame: frame,
-            children: []
+            children: [], focused: focused ?? false
         ).formatted
     }
 }

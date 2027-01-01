@@ -13,6 +13,8 @@ final class AXReader {
     private var silentProcesses: Set<pid_t> = []
     /// Whether anything was passed over, so a search that found nothing may have missed it.
     private(set) var skippedAny = false
+    /// The target's focused element, read once, when first needed. Nil until then.
+    private var focus: AXUIElement??
 
     /// `target` is the app whose silence ends the walk.
     init(target: pid_t, deadline: AXDeadline = AXDeadline()) {
@@ -31,9 +33,21 @@ final class AXReader {
     }
 
     func node(of element: AXUIElement, correcting correction: TouchHost.FrameCorrection? = nil) throws -> AXNode {
-        try read(element, otherwise: AXBridge.unansweredNode) {
+        var node = try read(element, otherwise: AXBridge.unansweredNode) {
             try AXBridge.nodeFromElement(element, correcting: correction, patience: $0)
         }
+        node.focused = try isFocused(element)
+        return node
+    }
+
+    /// Whether `element` is the one the target has focused.
+    func isFocused(_ element: AXUIElement) throws -> Bool {
+        if focus == nil {
+            let app = AXBridge.application(pid: target)
+            focus = try .some(read(app, otherwise: nil) { try AXBridge.focusedElement(of: app, patience: $0) })
+        }
+        guard case let focused?? = focus else { return false }
+        return CFEqual(focused, element)
     }
 
     /// The element's role and frame alone, for a hit-test passing it.
@@ -50,7 +64,9 @@ final class AXReader {
     }
 
     func matches(_ element: AXUIElement, _ filter: ElementFilter) throws -> Bool {
-        try read(element, otherwise: false) { try AXBridge.elementMatches(element, filter, patience: $0) }
+        try read(element, otherwise: false) {
+            try AXBridge.elementMatches(element, filter, isFocused: { try isFocused(element) }, patience: $0)
+        }
     }
 
     func menuShortcut(of element: AXUIElement) throws -> String? {

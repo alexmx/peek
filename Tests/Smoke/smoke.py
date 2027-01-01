@@ -525,6 +525,41 @@ def clicks_by_window_id_reach_its_sheets(smoke):
     click_choose("alert")
 
 
+def the_focused_element_is_reported(smoke):
+    pid, _ = smoke.launch()
+
+    def peek(*arguments):
+        result = subprocess.run(
+            [smoke.peek, *arguments, "--pid", str(pid), "--format", "json"], capture_output=True, text=True
+        )
+        check(result.returncode == 0, "peek %s failed: %s" % (arguments[0], result.stderr))
+        return json.loads(result.stdout)
+
+    def marked(node):
+        own = [{k: v for k, v in node.items() if k != "children"}] if node.get("focused") else []
+        return own + [found for child in node.get("children", []) for found in marked(child)]
+
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        {"do": "click", "role": "TextField"},
+        {"do": "type", "text": "Hello"},
+        expect(role="TextField", value="Hello", focused=True),
+        expect(role="Button", focused=True, absent=True),
+    ]})
+    check(code == 0, "the clicked field isn't focused", report)
+    found = peek("find", "--focused")
+    check([n["role"] for n in found] == ["TextField"] and found[0]["focused"], "wrong focused element", found)
+    check(marked(peek("tree")) == found, "tree marks something else", found)
+
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        {"do": "key", "key": "tab"}, expect(role="TextField", focused=True, timeout=0.3),
+    ]})
+    moved = peek("find", "--focused")
+    check(len(moved) == 1 and moved != found, "the focus didn't follow Tab", moved)
+    check(code == 1 and report["failure"]["reason"] == "element not found", "expect passed without the focus", report)
+    check("The focus is on " + moved[0]["role"] in report["failure"]["message"], "the focus isn't named", report)
+    check(marked(peek("tree")) == moved, "tree marks something else after Tab", moved)
+
+
 def mcp_returns_captures_and_failures_inline(smoke):
     pid, log = smoke.launch()
     mcp = MCP(smoke.peek)
@@ -906,6 +941,7 @@ SCENARIOS = [
     the_front_sheet_wins_among_equal_labels,
     clicks_by_window_id_reach_its_sheets,
     a_press_that_removes_its_button_may_have_worked,
+    the_focused_element_is_reported,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,
 ]

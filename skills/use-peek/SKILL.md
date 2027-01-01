@@ -53,9 +53,11 @@ For coordinate ops (`click`/`drag`/`scroll`) with a target set, peek verifies th
 
 ### `peek find` — search elements (read-only)
 
-Filters: `--role` (exact, without AX prefix), `--title` (case-insensitive substring, matches AXTitle OR AXDescription), `--value`, `--desc`, `--enabled true|false`. Hit-test mode: `--x N --y N` returns the deepest element at coordinates.
+Filters: `--role` (exact, without AX prefix), `--title` (case-insensitive substring, matches AXTitle OR AXDescription), `--value`, `--desc`, `--enabled true|false`, `--focused`. Hit-test mode: `--x N --y N` returns the deepest element at coordinates.
 
 Pass `--limit N` to stop after N matches (`--limit 1` for existence checks — big speedup on deep trees).
+
+`--focused` (alone or with other filters) finds the element the app has focused, which gets the keys while the app has the keyboard; `find` and `tree` mark it `focused`. Check it before typing when a wrong field would matter. Some apps report none.
 
 To interact with a match, call `peek action` with the same filters — don't `peek find` then `peek click`.
 
@@ -162,7 +164,7 @@ EOF
 
 - Target: exactly one of `app`, `pid` or `window_id`. Element filters: `role`, `title`, `value`, `desc`, as in `peek find`.
 - Steps that name an element wait for it (`timeout`, default 2s), so a `press` needs no `expect` before it.
-- `press`, `expect` (`absent: true` waits until none of the app's windows has it; background tabs and windows on another Space can't be read, and an app's last window closed but kept in memory fails the step as "window not fully read"), `click` and `scroll` (an element plus `dx`/`dy`, or `x`/`y`; scroll needs `delta_y` or `delta_x`), `type` (`text`), `key` (`key`, `modifiers`), `capture` (`output`).
+- `press`, `expect` (`absent: true` waits until none of the app's windows has it; background tabs and windows on another Space can't be read, and an app's last window closed but kept in memory fails the step as "window not fully read"; `focused: true`, alone or with other filters, waits for the focus to be there, e.g. before a `type`), `click` and `scroll` (an element plus `dx`/`dy`, or `x`/`y`; scroll needs `delta_y` or `delta_x`), `type` (`text`), `key` (`key`, `modifiers`), `capture` (`output`).
 - Scroll the `ScrollArea`, not its content: the centre of long content is usually off screen.
 - `type` and `key` stop the run if the app can't be brought to the front or doesn't have the keyboard, rather than type into another app.
 - Each step shows the label that matched, and "first of N matches" when there were several: titles match as substrings ("Round 2" also matches "Round 20"), and two rows can share a label, so check it's the one you meant.
