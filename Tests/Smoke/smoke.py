@@ -560,6 +560,23 @@ def the_focused_element_is_reported(smoke):
     check(marked(peek("tree")) == moved, "tree marks something else after Tab", moved)
 
 
+def tree_says_when_text_is_cut(smoke):
+    pid, _ = smoke.launch()
+
+    def peek(*arguments):
+        return json.loads(subprocess.run(
+            [smoke.peek, *arguments, "--pid", str(pid), "--format", "json"], capture_output=True, text=True, check=True
+        ).stdout)
+
+    def ranged(node):
+        own = [node] if node.get("value", "").startswith("ranged") else []
+        return own + [found for child in node.get("children", []) for found in ranged(child)]
+
+    found = [n for n in peek("find", "--role", "StaticText") if ranged(n)]
+    check(len(found) == 1 and found[0].get("valueLength") == 3000, "find doesn't say the text is cut", found)
+    check(ranged(peek("tree")) == found, "tree doesn't say the text is cut", ranged(peek("tree")))
+
+
 def mcp_returns_captures_and_failures_inline(smoke):
     pid, log = smoke.launch()
     mcp = MCP(smoke.peek)
@@ -942,6 +959,7 @@ SCENARIOS = [
     clicks_by_window_id_reach_its_sheets,
     a_press_that_removes_its_button_may_have_worked,
     the_focused_element_is_reported,
+    tree_says_when_text_is_cut,
     mcp_returns_captures_and_failures_inline,
     mcp_runs_take_turns,
 ]

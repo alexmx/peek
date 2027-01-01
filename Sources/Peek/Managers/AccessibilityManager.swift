@@ -161,28 +161,17 @@ enum AccessibilityManager {
         limit: Int,
         walk: inout Walk
     ) throws -> AXNode {
-        let base = try walk.reader.node(of: element, correcting: correction)
-
-        var childNodes: [AXNode] = []
+        var node = try walk.reader.node(of: element, correcting: correction)
         if depth < limit {
             let children = try walk.children(of: element, correction: correction)
             for child in children.elements where walk.enter(child) {
-                try childNodes.append(buildTree(
+                try node.children.append(buildTree(
                     from: child, correction: children.correction, depth: depth + 1, limit: limit, walk: &walk
                 ))
             }
         }
 
-        return AXNode(
-            role: base.role,
-            title: base.title,
-            value: base.value,
-            description: base.description,
-            enabled: base.enabled,
-            frame: base.frame,
-            children: childNodes,
-            focused: base.focused
-        )
+        return node
     }
 
     // MARK: - Inspection

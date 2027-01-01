@@ -10,6 +10,17 @@ import SwiftUI
 // per key pressed,
 // so the script can tell what actually happened.
 
+/// 3000 characters of text without an accessibility value: it can only be read by range, as
+/// some SwiftUI text can.
+final class RangedText: NSView {
+    private let text = String(String(repeating: "ranged ", count: 429).prefix(3000)) as NSString
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    override func accessibilityNumberOfCharacters() -> Int { text.length }
+    override func accessibilityString(for range: NSRange) -> String? { text.substring(with: range) }
+}
+
 @MainActor
 final class SmokeApp: NSObject, NSApplicationDelegate {
     private let log: FileHandle?
@@ -74,6 +85,8 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         let vanishing = NSHostingView(rootView: VanishingButtons { [weak self] in self?.write("vanished \($0)") })
         vanishing.frame = NSRect(x: 200, y: 342, width: 220, height: 26)
         window.contentView?.addSubview(vanishing)
+
+        window.contentView?.addSubview(RangedText(frame: NSRect(x: 405, y: 20, width: 10, height: 10)))
 
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.write("key \(event.characters ?? "")") }

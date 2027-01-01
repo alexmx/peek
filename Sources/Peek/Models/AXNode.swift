@@ -7,7 +7,7 @@ struct AXNode: Encodable, Equatable {
     let description: String?
     let enabled: Bool?
     let frame: FrameInfo?
-    let children: [AXNode]
+    var children: [AXNode]
     /// Set when `value` is a capped preview of parameterized text (AXStringForRange).
     /// `valueLength` is the full character count; fetch the rest with `peek text`.
     let valueTruncated: Bool?
@@ -109,18 +109,9 @@ struct AXNode: Encodable, Equatable {
 
     /// Copy of this node without children (for flat result lists).
     var withoutChildren: AXNode {
-        AXNode(
-            role: role,
-            title: title,
-            value: value,
-            description: description,
-            enabled: enabled,
-            frame: frame,
-            children: [],
-            valueTruncated: valueTruncated,
-            valueLength: valueLength,
-            focused: focused
-        )
+        var node = self
+        node.children = []
+        return node
     }
 
     /// This node and all its descendants, depth-first, each without children.
