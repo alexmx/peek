@@ -256,23 +256,6 @@ enum AXBridge {
         return nil
     }
 
-    /// The groups of tabs directly in each of an app's top-level windows, which is where a
-    /// window's tab bar is. Throws like `answer`.
-    static func tabGroups(pid: pid_t) throws -> [WindowTabs.Group<AXUIElement>] {
-        try windows(pid: pid).flatMap { window in
-            let windowTitle = title(of: window) ?? ""
-            return try (children(of: window) ?? []).filter { role(of: $0) == "TabGroup" }.map { group in
-                let tabs = try (children(of: group) ?? []).filter { role(of: $0) == "RadioButton" }.map { tab in
-                    WindowTabs.Tab(
-                        title: title(of: tab) ?? "", isSelected: bool(of: tab, key: kAXValueAttribute) ?? false,
-                        element: tab
-                    )
-                }
-                return WindowTabs.Group(windowTitle: windowTitle, tabs: tabs)
-            }
-        }
-    }
-
     // MARK: - Quick checks
 
     /// How long a quick check waits for an app to answer, in seconds. A quick check helps
@@ -319,7 +302,7 @@ enum AXBridge {
         try elementAttribute(kAXFocusedWindowAttribute, of: application(pid: pid)).flatMap(cgWindowID)
     }
 
-    private static func cgWindowID(of element: AXUIElement) -> CGWindowID? {
+    static func cgWindowID(of element: AXUIElement) -> CGWindowID? {
         var id: CGWindowID = 0
         return _AXUIElementGetWindow(element, &id) == .success ? id : nil
     }
@@ -585,6 +568,11 @@ enum AXBridge {
     /// Raise a window (fire-and-forget).
     static func raise(_ element: AXUIElement) {
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+    }
+
+    /// Press an element (fire-and-forget), for a caller that checks the effect itself.
+    static func press(_ element: AXUIElement) {
+        AXUIElementPerformAction(element, kAXPressAction as CFString)
     }
 
     /// Ask the app itself to come to the front, by setting its AXFrontmost. macOS refuses an

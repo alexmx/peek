@@ -31,9 +31,10 @@ enum InteractionManager {
         )?.post(tap: .cghidEventTap)
     }
 
-    /// Activate an app and raise its window.
+    /// Activate an app and raise its window, selecting its tab first if it's a background tab.
     /// Polls frontmost + z-order after activation; retries once if macOS dropped the request.
-    /// Throws `PeekError.activationFailed` if the app is still not frontmost after the budget.
+    /// Throws `PeekError.activationFailed` if the app is still not frontmost after the budget,
+    /// and `windowNotBroughtForward` if accessibility can't reach the window.
     static func activate(pid: pid_t, windowID: CGWindowID) async throws -> ActivateResult {
         // Windowless apps (Dock, Control Center, status-menu helpers) — there's no
         // AXWindow to raise. Activate the app only; skip the window-topmost check.
@@ -61,15 +62,17 @@ enum InteractionManager {
             return ActivateResult(pid: pid, windowID: windowID, app: name)
         }
 
-        if try await WindowTabs.select(pid: pid, windowID: windowID) {
-            appWindows = AXBridge.topLevelWindowIDs(pid: pid)
-        }
+        try await WindowTabs.select(pid: pid, windowID: windowID)
         let window: AXUIElement
         do {
             window = try AccessibilityManager.resolveWindow(pid: pid, windowID: windowID)
         } catch PeekError.windowNotAccessible {
-            // That error suggests activating the window, which is what just failed.
-            throw PeekError.windowNotBroughtForward(windowID, .noTab)
+            // That activated the app, which can switch Space and bring the window's tab into view.
+            try await WindowTabs.select(pid: pid, windowID: windowID)
+            guard let tab = try AXBridge.window(pid: pid, windowID: windowID) else {
+                throw PeekError.windowNotBroughtForward(windowID, .noTab)
+            }
+            window = tab
         }
         try await requestActivation(
             pid: pid, name: name,

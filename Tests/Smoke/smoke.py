@@ -196,6 +196,31 @@ def expect(**fields):
     return dict({"do": "expect"}, **fields)
 
 
+def windows(smoke, pid):
+    """The app's windows as `peek apps` lists them."""
+    listing = subprocess.run(
+        [smoke.peek, "apps", "--app", "SmokeApp", "--format", "json"], capture_output=True, text=True, check=True
+    )
+    return [w for app in json.loads(listing.stdout) if app["pid"] == pid for w in app["windows"]]
+
+
+def launch_behind_a_tab(smoke):
+    """A fresh SmokeApp whose main window is a background tab; returns its pid, log and window ID."""
+    pid, log = smoke.launch()
+    window = windows(smoke, pid)[0]["windowID"]
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Open Tab")]})
+    check(code == 0, "couldn't open a tab", report)
+    return pid, log, window
+
+
+def on_screen(smoke, pid):
+    return [w["windowID"] for w in windows(smoke, pid) if w["isOnScreen"]]
+
+
+def activate(smoke, window):
+    return subprocess.run([smoke.peek, "activate", str(window)], capture_output=True, text=True)
+
+
 # MARK: - Scenarios
 
 
@@ -333,31 +358,6 @@ def a_frozen_app_is_reported(smoke):
     check(took < 7, "find took %.1fs to report the frozen app" % took)
 
 
-def windows(smoke, pid):
-    """The app's windows as `peek apps` lists them."""
-    listing = subprocess.run(
-        [smoke.peek, "apps", "--app", "SmokeApp", "--format", "json"], capture_output=True, text=True, check=True
-    )
-    return [w for app in json.loads(listing.stdout) if app["pid"] == pid for w in app["windows"]]
-
-
-def launch_behind_a_tab(smoke):
-    """A fresh SmokeApp whose main window is a background tab; returns its pid, log and window ID."""
-    pid, log = smoke.launch()
-    window = windows(smoke, pid)[0]["windowID"]
-    code, report, _ = smoke.run({"pid": pid, "steps": [press("Open Tab")]})
-    check(code == 0, "couldn't open a tab", report)
-    return pid, log, window
-
-
-def on_screen(smoke, pid):
-    return [w["windowID"] for w in windows(smoke, pid) if w["isOnScreen"]]
-
-
-def activate(smoke, window):
-    return subprocess.run([smoke.peek, "activate", str(window)], capture_output=True, text=True)
-
-
 def absent_fails_on_a_background_tab(smoke):
     _, _, window = launch_behind_a_tab(smoke)
     code, report, _ = smoke.run({"window_id": window, "steps": [expect(role="Window", absent=True, timeout=1)]})
@@ -384,6 +384,32 @@ def activate_wont_guess_between_tabs_with_one_title(smoke):
     check(result.returncode == 1 and "same title" in result.stderr, "activate: " + result.stdout + result.stderr)
     check("peek_activate" not in result.stderr, "it suggests itself: " + result.stderr)
     check(on_screen(smoke, pid) == before, "it switched tabs")
+
+
+def activate_waits_for_an_app_busy_switching_tabs(smoke):
+    pid, _, window = launch_behind_a_tab(smoke)
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Slow Switch")]})
+    check(code == 0, "couldn't set up the slow switch", report)
+    result = activate(smoke, window)
+    check(result.returncode == 0, "activate: " + result.stderr)
+    check(on_screen(smoke, pid) == [window], "the window isn't in front")
+
+
+def activate_finds_a_tab_that_shows_once_the_app_is_active(smoke):
+    """As when the app's windows are on another Space, which activating it switches to."""
+    pid, _, _ = launch_behind_a_tab(smoke)
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Tab When Active")]})
+    check(code == 0, "couldn't open the window", report)
+    for _ in range(30):  # macOS lists a new window a moment later.
+        later = [w["windowID"] for w in windows(smoke, pid) if w["title"] == "Later" and not w["isOnScreen"]]
+        if later:
+            break
+        time.sleep(0.1)
+    check(len(later) == 1, "no window Later: %s" % windows(smoke, pid))
+    smoke.launch()
+    result = activate(smoke, later[0])
+    check(result.returncode == 0, "activate: " + result.stderr)
+    check(on_screen(smoke, pid) == later, "the window isn't in front")
 
 
 def a_bad_step_runs_nothing(smoke):
@@ -449,9 +475,8 @@ def clicks_by_window_id_reach_its_sheets(smoke):
     pid, log = smoke.launch()
     peek = lambda *command: subprocess.run([smoke.peek, *command], capture_output=True, text=True)
 
-    def windows():
-        listed = json.loads(peek("apps", "--app", "SmokeApp", "--format", "json").stdout)
-        return {w["title"]: str(w["windowID"]) for app in listed if app["pid"] == pid for w in app["windows"]}
+    def window_ids():
+        return {w["title"]: str(w["windowID"]) for w in windows(smoke, pid)}
 
     def frames(*search):
         found = peek("find", main, *search, "--format", "json")
@@ -474,7 +499,7 @@ def clicks_by_window_id_reach_its_sheets(smoke):
             time.sleep(0.1)
         check(False, "the %s didn't get the click: %s" % (place, read_lines(log)))
 
-    main = windows()["SmokeApp"]
+    main = window_ids()["SmokeApp"]
     code, report, _ = smoke.run({"window_id": int(main), "steps": [press("Open Window")]})
     check(code == 0, "no second window", report)
     code, report, _ = smoke.run({"window_id": int(main), "steps": [
@@ -482,7 +507,7 @@ def clicks_by_window_id_reach_its_sheets(smoke):
     ]})
     check(code == 0, "the sheet didn't open", report)
     time.sleep(0.5)  # it slides in
-    second = windows()["Second"]
+    second = window_ids()["Second"]
     click_choose("sheet")
 
     # The sheet's left edge sticks out from under the second window.
@@ -864,6 +889,8 @@ SCENARIOS = [
     absent_fails_on_a_background_tab,
     activate_brings_a_background_tab_forward,
     activate_wont_guess_between_tabs_with_one_title,
+    activate_waits_for_an_app_busy_switching_tabs,
+    activate_finds_a_tab_that_shows_once_the_app_is_active,
     a_bad_step_runs_nothing,
     two_targets_are_rejected,
     an_unbundled_app_is_brought_forward,

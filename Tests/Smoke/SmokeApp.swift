@@ -134,17 +134,24 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
     /// Opens a tab in front of the main window, which becomes a background tab.
     @objc private func openTab() {
         let tab = makeWindow(title: "Tab", x: 120)
-        // Looks like the window's own tabs to accessibility, and has one named like the main window.
+        // Looks like the window's own tabs to accessibility: the selected one has the window's
+        // title, as in a settings window, and another has the main window's.
         let inside = NSTabView(frame: NSRect(x: 20, y: 200, width: 380, height: 200))
-        for label in ["Inside", "SmokeApp"] {
+        for label in ["Tab", "SmokeApp", "Inside"] {
             let item = NSTabViewItem(identifier: label)
             item.label = label
             inside.addTabViewItem(item)
         }
         tab.contentView?.addSubview(inside)
-        let twin = NSButton(title: "Open Twin Tab", target: self, action: #selector(openTwinTab))
-        twin.frame = NSRect(x: 20, y: 20, width: 200, height: 26)
-        tab.contentView?.addSubview(twin)
+        let buttons: [(String, Selector)] = [
+            ("Open Twin Tab", #selector(openTwinTab)), ("Slow Switch", #selector(slowSwitch)),
+            ("Tab When Active", #selector(tabWhenActive))
+        ]
+        for (index, (title, action)) in buttons.enumerated() {
+            let button = NSButton(title: title, target: self, action: action)
+            button.frame = NSRect(x: 20, y: 20 + index * 36, width: 200, height: 26)
+            tab.contentView?.addSubview(button)
+        }
         extraWindows.append(tab)
         window.addTabbedWindow(tab, ordered: .above)
         tab.makeKeyAndOrderFront(nil)
@@ -155,6 +162,36 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         let twin = makeWindow(title: window.title, x: 120)
         extraWindows.append(twin)
         window.addTabbedWindow(twin, ordered: .above)
+    }
+
+    /// Makes the app busy for 3.5s when the main window's tab is next selected.
+    @objc private func slowSwitch() {
+        once(NSWindow.didBecomeKeyNotification, from: window) { Thread.sleep(forTimeInterval: 3.5) }
+    }
+
+    /// Opens and hides a window "Later", which becomes a background tab when the app is next
+    /// activated. Until then no tab shows it, as with a tab on another Space.
+    @objc private func tabWhenActive() {
+        let later = makeWindow(title: "Later", x: 120)
+        later.tabbingMode = .disallowed
+        extraWindows.append(later)
+        later.orderFront(nil)
+        later.orderOut(nil)
+        once(NSApplication.didBecomeActiveNotification, from: NSApp) { [weak self] in
+            later.tabbingMode = .preferred
+            self?.extraWindows.first?.addTabbedWindow(later, ordered: .above)
+        }
+    }
+
+    private func once(_ name: Notification.Name, from sender: AnyObject, _ body: @escaping @MainActor () -> Void) {
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: name, object: sender, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                observer.map(NotificationCenter.default.removeObserver)
+                observer = nil
+                body()
+            }
+        }
     }
 
     @objc private func freeze() {
