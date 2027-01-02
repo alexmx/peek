@@ -506,6 +506,71 @@ def a_floating_window_is_found_by_pid(smoke):
     check(chosen == ["chose sheet"] * 3, "pressed: %s" % chosen)
 
 
+def still_in_front(smoke, pid):
+    """Whether the app has the keyboard. Sends it a key if so."""
+    return subprocess.run([smoke.peek, "key", "--key", "e", "--require-focus", "--pid", str(pid)],
+                          capture_output=True).returncode == 0
+
+
+def wait_follows_the_front_window(smoke):
+    """peek_wait by pid starts with a sheet in front, which closes before the element appears in
+    the window under it. It must find it there, and leave the app in front alone."""
+    pid, _ = smoke.launch(floating=True)
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Sheet"), expect(role="Button", title="Finish Soon")
+    ]})
+    check(code == 0, "the sheet didn't open", report)
+    front, _ = smoke.launch()
+    code, report, _ = smoke.run({"pid": pid, "steps": [press("Finish Soon")]})
+    check(code == 0, "the press failed", report)
+    mcp = MCP(smoke.peek)
+    try:
+        waited = mcp.call("peek_wait", {"pid": pid, "title": "Late Button", "timeout": 8})
+    finally:
+        mcp.close()
+    check(not waited.get("isError"), "peek_wait failed", waited)
+    check(still_in_front(smoke, front), "peek_wait brought the app forward")
+
+
+def verify_survives_its_panel_closing(smoke):
+    """Choosing an item in a menu-bar app's panel closes it. --verify must still say what
+    changed, and leave the app in front alone, also when the app keeps a closed window."""
+    for closed_window in (False, True):
+        panel, log = smoke.launch_panel(closed_window=closed_window)
+        time.sleep(1)  # for the window to open and close
+        front, _ = smoke.launch()
+        for mode in ("diff", "tree"):
+            place = "%s, closed window %s: " % (mode, closed_window)
+            open_panel(panel, log)
+            acted = subprocess.run(
+                [smoke.peek, "action", "--pid", str(panel), "--do", "Press", "--title", "Done", "--verify", mode,
+                 "--format", "json"], capture_output=True, text=True)
+            check(acted.returncode == 0, place + acted.stderr.strip())
+            result = json.loads(acted.stdout)
+            check('"Done"' in json.dumps(result["diff"]["removed"]) if mode == "diff"
+                  else '"Done"' not in json.dumps(result["resultTree"]), place + "wrong snapshot", result)
+            check(still_in_front(smoke, front), place + "the app came forward")
+
+    # Last: with a window ID, looking for the closed panel activates its app.
+    opened = open_panel(panel, log)
+    by_id = subprocess.run([smoke.peek, "action", opened, "--do", "Press", "--title", "Done", "--verify", "diff"],
+                           capture_output=True, text=True)
+    check(by_id.returncode == 1 and "was performed" in by_id.stderr, "by window ID: " + by_id.stdout + by_id.stderr)
+
+
+def activate_brings_floating_windows_forward(smoke):
+    """An app with only a floating window or a panel comes forward by pid, also from behind
+    another app's floating window."""
+    panel, log = smoke.launch_panel()
+    behind, _ = smoke.launch(floating=True)
+    smoke.launch(floating=True)
+    open_panel(panel, log)
+    for name, pid in (("floating window", behind), ("panel", panel)):
+        result = subprocess.run([smoke.peek, "activate", "--pid", str(pid)], capture_output=True, text=True)
+        check(result.returncode == 0, name + ": " + result.stderr.strip())
+        check(still_in_front(smoke, pid), name + " didn't come forward")
+
+
 def clicks_by_window_id_reach_its_sheets(smoke):
     """A sheet, and an alert on it, are part of their window: a click given the window's ID must
     reach them. A click given another window's ID must be refused there, naming both windows."""
@@ -1003,6 +1068,9 @@ SCENARIOS = [
     an_alert_on_a_sheet_is_reached,
     the_front_sheet_wins_among_equal_labels,
     a_floating_window_is_found_by_pid,
+    wait_follows_the_front_window,
+    verify_survives_its_panel_closing,
+    activate_brings_floating_windows_forward,
     clicks_by_window_id_reach_its_sheets,
     a_press_that_removes_its_button_may_have_worked,
     the_focused_element_is_reported,

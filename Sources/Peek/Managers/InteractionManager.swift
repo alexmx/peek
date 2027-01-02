@@ -871,10 +871,29 @@ enum InteractionManager {
         return unconfirmedCount
     }
 
+    /// Whether accessibility reaches the window, or it stands for the whole app (0).
+    private static func isReadable(_ windowID: CGWindowID, of pid: pid_t) throws -> Bool {
+        try windowID == 0 || AXBridge.window(pid: pid, windowID: windowID) != nil
+    }
+
+    /// The tree of the app's front window, without activating the app. When there is none to
+    /// read, just the app and its top level: what was in the window is gone.
+    private static func inspectFrontWindow(of pid: pid_t, maxDepth: Int?) async throws -> AXNode {
+        WindowManager.invalidateCache()
+        let front = try await WindowTarget.resolve(pid: pid).windowID
+        if front != 0, try isReadable(front, of: pid) {
+            return try AccessibilityManager.inspect(pid: pid, windowID: front, maxDepth: maxDepth)
+        }
+        return try AccessibilityManager.inspect(pid: pid, windowID: 0, maxDepth: min(maxDepth ?? 1, 1))
+    }
+
     /// `performAction`, then capture the result per `verify`: the post-action tree, or a
     /// before/after diff, taken `settleDelay` seconds after the action. Snapshots use
     /// `depth` or the full tree — a control's updated value (e.g. Calculator's display)
     /// often lives deeper than a shallow default would reach.
+    ///
+    /// An action can close its window. With `followsFrontWindow` (the caller named only the app),
+    /// the snapshot after it is then of the window now in front.
     ///
     /// When the app answers with a general failure, the snapshot is what tells whether the
     /// action worked: it comes back with a warning. Without one, that's an error.
@@ -886,12 +905,12 @@ enum InteractionManager {
         all: Bool,
         verify: ActionVerifyMode,
         depth: Int?,
-        settleDelay: TimeInterval
+        settleDelay: TimeInterval,
+        followsFrontWindow: Bool
     ) async throws -> ActionOutcome {
-        func snapshot() throws -> AXNode {
-            try AccessibilityManager.inspect(pid: pid, windowID: windowID, maxDepth: depth)
-        }
-        let before = verify == .diff ? try snapshot().flattened : []
+        let before = verify == .diff
+            ? try AccessibilityManager.inspect(pid: pid, windowID: windowID, maxDepth: depth).flattened
+            : []
         let (nodes, unconfirmedCount) = try await performAction(
             pid: pid, windowID: windowID, action: action, filter: filter, all: all
         )
@@ -900,9 +919,12 @@ enum InteractionManager {
             return .actionUnconfirmed(action, count: unconfirmedCount, total: nodes.count, unreadable: unreadable)
         }
         // The action was sent by now. A bare read error would look like it hadn't been.
-        func snapshotAfterAction() throws -> AXNode {
+        func snapshotAfterAction() async throws -> AXNode {
             do {
-                return try snapshot()
+                if followsFrontWindow, try !isReadable(windowID, of: pid) {
+                    return try await inspectFrontWindow(of: pid, maxDepth: depth)
+                }
+                return try AccessibilityManager.inspect(pid: pid, windowID: windowID, maxDepth: depth)
             } catch {
                 let reason = error.localizedDescription
                 throw unconfirmed(unreadable: reason) ?? PeekError.actionNotVerified(action, reason)
@@ -915,12 +937,12 @@ enum InteractionManager {
             return .performed(nodes, all: all)
         case .tree:
             try await Delay.seconds(settleDelay)
-            return try .tree(ActionTreeResult(
+            return try await .tree(ActionTreeResult(
                 action: nodes, warning: unconfirmed()?.localizedDescription, resultTree: snapshotAfterAction()
             ))
         case .diff:
             try await Delay.seconds(settleDelay)
-            let after = try snapshotAfterAction().flattened
+            let after = try await snapshotAfterAction().flattened
             return .diff(ActionDiffResult(
                 action: nodes,
                 warning: unconfirmed()?.localizedDescription,

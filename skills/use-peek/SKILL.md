@@ -87,7 +87,7 @@ Actions:
 - **Raise** — windows
 - **Select** — rows/items in NSOutlineView/NSTableView/source lists (sidebars) that expose no Press. Sets AXSelected; match the row's **label** (e.g. `--value "History"`) and it climbs to the selectable row. Prefer this over coordinate clicks for sidebar/list selection, and `--verify diff` to confirm.
 
-Verification: `--verify diff` (default delay 0.15s) returns just what changed — the recommended check for "did this update?". `--verify tree` returns the full post-action tree. `--depth N` and `--delay N` tune the snapshot; bump delay for apps that lazy-paint values.
+Verification: `--verify diff` (default delay 0.15s) returns just what changed — the recommended check for "did this update?". `--verify tree` returns the full post-action tree. `--depth N` and `--delay N` tune the snapshot; bump delay for apps that lazy-paint values. If the action closes its window, a target given by `--app`/`--pid` is followed to the window now in front (or the bare app, when none is left); one given by window ID is an error.
 
 "General failure, but it may have worked": some apps answer so to a press that ran. Don't press again; look at the screen first. With `--verify diff|tree` you get the snapshot and a `warning` instead of an error; in `peek run` the `press` passes with a note, so follow it with an `expect`.
 
@@ -189,7 +189,7 @@ Many apps persist state across launches — plan an explicit reset (clear button
 
 `-o PATH` for output (default `/tmp/peek/window_<id>.png`). Crop with `--x --y --width --height` in **window-relative** points (subtract the window's frame origin from screen coords).
 
-**Menu-bar panels (MenuBarExtra):** `--app`/`--pid` captures a panel only while it's open. To capture it at any time, open it once, get its window ID from `peek apps --include-panels` (layer 101), and capture by that explicit ID. The panel's backing store persists after it dismisses, so the capture works even once it's closed (no racing the dismiss; content reflects the last open state). A `noCapturableWindow` error on `--app`/`--pid` means the app has no standard window and no panel open — this panel flow is the fix.
+**Menu-bar panels (MenuBarExtra):** `--app`/`--pid` captures a panel only while it's open. To capture it at any time, open it once, get its window ID from `peek apps --include-panels` (layer 101), and capture by that explicit ID. The panel's backing store persists after it dismisses, so the capture works even once it's closed (no racing the dismiss; content reflects the last open state). A `noCapturableWindow` error on `--app`/`--pid` means the app has no standard window, and no open panel accessibility reaches: use this panel flow, or if a panel is open, check `peek doctor`.
 
 ### `peek doctor` — check permissions
 

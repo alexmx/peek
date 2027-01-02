@@ -5,7 +5,8 @@ import AppKit
 //
 // Usage: PanelApp <log file> [number of status items] [closed-window]. With `closed-window` it
 // also opens a normal window and closes it, keeping it in memory. SIGUSR1 opens the panel, SIGUSR2 closes
-// it, and so does clicking a status item. The log gets "pid <n>" at launch, "window <id>" when
+// it, and so does clicking a status item or the panel's Done button. The log gets "pid <n>" at launch, "window <id>"
+// when
 // the panel opens, "key <characters>" per key pressed and "click" per click in the panel.
 
 final class KeyPanel: NSPanel {
@@ -48,6 +49,10 @@ final class PanelApp: NSObject, NSApplicationDelegate {
         field.frame = NSRect(x: 20, y: 40, width: 260, height: 24)
         panel.contentView?.addSubview(field)
         panel.initialFirstResponder = field
+        // Closes the panel, as choosing an item in a launcher does.
+        let done = NSButton(title: "Done", target: self, action: #selector(toggle))
+        done.frame = NSRect(x: 180, y: 8, width: 100, height: 26)
+        panel.contentView?.addSubview(done)
 
         if hasClosedWindow {
             let window = NSWindow(

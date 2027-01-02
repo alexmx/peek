@@ -711,7 +711,7 @@ enum PeekTools {
             pid: pid, windowID: windowID, action: args.action,
             filter: ElementFilter(role: args.role, title: args.title, value: args.value, description: args.desc),
             all: args.all ?? false, verify: args.verify ?? ActionVerifyMode.none, depth: args.depth,
-            settleDelay: settleDelay
+            settleDelay: settleDelay, followsFrontWindow: args.window_id == nil
         )
         return try json(outcome)
     }
@@ -816,6 +816,7 @@ enum PeekTools {
         // Progress is elapsed seconds out of the timeout, sent once per whole
         // second rather than every poll. A no-op unless the client asked for it.
         var reportedSeconds = 0
+        var isFirstRead = true
         let match = try await AccessibilityManager.waitFor(
             "peek_wait", timeout: timeout, interval: poll,
             onPoll: { elapsed in
@@ -823,9 +824,18 @@ enum PeekTools {
                 reportedSeconds = Int(elapsed)
                 await context.reportProgress(Double(reportedSeconds), total: timeout)
             },
-            read: { deadline in
-                try AccessibilityManager.find(
-                    pid: pid, windowID: windowID, filter: filter, limit: 1, deadline: deadline
+            read: { deadline -> AXNode? in
+                defer { isFirstRead = false }
+                var window = windowID
+                if args.window_id == nil, !isFirstRead {
+                    // What's waited for can be in another window than the one in front at the start.
+                    if AXBridge.hasExited(pid) { throw PeekError.appQuit(pid) }
+                    window = try await WindowTarget.resolve(pid: pid).windowID
+                    // Closing, or just opened: not yet. `find` would activate the app to look for it.
+                    guard try window == 0 || AXBridge.window(pid: pid, windowID: window) != nil else { return nil }
+                }
+                return try AccessibilityManager.find(
+                    pid: pid, windowID: window, filter: filter, limit: 1, deadline: deadline
                 ).first
             }
         )

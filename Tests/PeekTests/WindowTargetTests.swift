@@ -236,6 +236,20 @@ struct WindowTargetTests {
         #expect(result.windowID == 0 && result.pid == 60)
     }
 
+    /// The same by PID, which must be a running app's.
+    @Test(arguments: [false, nil])
+    func anAppWithoutAWindowToReadIsTheTargetByPID(reachable: Bool?) async throws {
+        let running = try #require(await AppManager.runningApps().first)
+        let item = WindowInfo(
+            windowID: 42893, ownerName: "App", windowTitle: "", pid: running.pid, frame: .zero,
+            isOnScreen: true, layer: 25
+        )
+        let result = try WindowTarget.findWindow(
+            in: [], onScreen: [item], frontToBack: [42893], reachable: { _ in reachable }, pid: running.pid
+        )
+        #expect(result.windowID == 0 && result.pid == running.pid)
+    }
+
     @Test
     func aNormalWindowOnScreenWinsOverAPanelInFront() throws {
         let normal = WindowInfo(

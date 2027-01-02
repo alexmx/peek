@@ -68,7 +68,8 @@ struct ActionCommand: AsyncParsableCommand {
         let outcome = try await InteractionManager.performAndVerify(
             pid: resolved.pid, windowID: resolved.windowID, action: self.do,
             filter: filter, all: all,
-            verify: verify, depth: depth, settleDelay: delay ?? 0.15
+            verify: verify, depth: depth, settleDelay: delay ?? 0.15,
+            followsFrontWindow: target.windowID == nil
         )
 
         try emit(outcome, as: format) {

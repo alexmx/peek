@@ -240,8 +240,20 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
         let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseInSheet))
         choose.frame = NSRect(x: 190, y: 20, width: 150, height: 26)
         sheet.contentView?.addSubview(choose)
+        let finish = NSButton(title: "Finish Soon", target: self, action: #selector(finishSoon))
+        finish.frame = NSRect(x: 20, y: 60, width: 150, height: 26)
+        sheet.contentView?.addSubview(finish)
         self.sheet = sheet
         window.beginSheet(sheet)
+    }
+
+    /// Closes the sheet after 1s, as when its work is done, and shows "Late Button" in the window
+    /// 1s after that.
+    @objc private func finishSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if let sheet = self.sheet { self.window.endSheet(sheet) }
+            self.showLater()
+        }
     }
 
     @objc private func chooseInWindow() {
