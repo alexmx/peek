@@ -987,9 +987,17 @@ def an_alert_on_a_sheet_is_reached(smoke):
 
 
 def a_press_that_removes_its_button_may_have_worked(smoke):
-    """SwiftUI answers such a press with a general failure though it ran: `action` must say so
-    rather than advise another action, `--verify` must still show what changed, `--all` must
-    press the rest, and a run must go on to the step that checks."""
+    """SwiftUI often, not always, answers such a press with a general failure though it ran. Then
+    `action` must say so rather than advise another action; otherwise it must succeed. Either
+    way `--verify` must show what changed, `--all` must press the rest, and a run must go on to
+    the step that checks. The unit tests cover each answer on its own."""
+    warnings = []
+
+    def warned(text):
+        """Whether peek passed on a general failure."""
+        warnings.append("may have worked" in text)
+        return warnings[-1]
+
     def act(pid, *arguments):
         return subprocess.run(
             [smoke.peek, "action", "--pid", str(pid), "--do", "Press", "--role", "Button", *arguments],
@@ -1009,29 +1017,32 @@ def a_press_that_removes_its_button_may_have_worked(smoke):
     pid, log = launch()
     plain = act(pid, "--title", "Vanish 1")
     check(vanished(log) == ["vanished 1"], "the press didn't run: " + plain.stderr)
-    check(plain.returncode == 1 and "may have worked" in plain.stderr, "action: " + plain.stdout + plain.stderr)
+    check(plain.returncode == (1 if warned(plain.stderr) else 0), "action: " + plain.stdout + plain.stderr)
 
     pid, _ = launch()
     diff = act(pid, "--title", "Vanish 1", "--verify", "diff", "--format", "json")
     check(diff.returncode == 0, "--verify diff failed: " + diff.stderr)
     result = json.loads(diff.stdout)
-    check("may have worked" in result.get("warning", ""), "no warning", result)
+    check(warned(result.get("warning", "")) == ("warning" in result), "another warning", result)
     check(any(node.get("value") == "Gone 1" for node in result["diff"]["added"]), "not in the diff", result)
 
     for mode, line in (("diff", "+ StaticText  value=\"Gone 1\""), ("tree", "── StaticText  value=\"Gone 1\"")):
         pid, _ = launch()
         shown = act(pid, "--title", "Vanish 1", "--verify", mode)
-        check(shown.returncode == 0 and "may have worked" in shown.stdout and line in shown.stdout,
+        verb = "Sent" if warned(shown.stdout) else "Performed"
+        check(shown.returncode == 0 and verb + " 'Press'" in shown.stdout and line in shown.stdout,
               "--verify %s as text: %s" % (mode, shown.stdout + shown.stderr))
 
     pid, log = launch()
     every = act(pid, "--title", "Vanish", "--all")
     check(vanished(log) == ["vanished 1", "vanished 2"], "--all pressed %s: %s" % (vanished(log), every.stderr))
-    check(every.returncode == 1 and "may have worked" in every.stderr, "--all: " + every.stdout + every.stderr)
+    check(every.returncode == (1 if warned(every.stderr) else 0), "--all: " + every.stdout + every.stderr)
 
     pid, _ = launch()
     code, report, _ = smoke.run({"pid": pid, "steps": [press("Vanish 1"), expect(value="Gone 1")]})
-    check(code == 0 and "may have worked" in report["steps"][0]["detail"], "the run failed", report)
+    check(code == 0, "the run failed", report)
+    warned(report["steps"][0]["detail"])
+    print("      %d of %d presses answered with a general failure" % (sum(warnings), len(warnings)))
 
 
 SCENARIOS = [
