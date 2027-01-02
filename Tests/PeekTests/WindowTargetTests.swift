@@ -207,6 +207,35 @@ struct WindowTargetTests {
         #expect([noPanel, unreachable, silent].allSatisfy { $0.windowID == 42889 })
     }
 
+    private let clip = AppManager.RunningApp(
+        pid: 60, name: "Clip", bundleID: nil, isRegular: false, isActive: false, isHidden: false
+    )
+
+    /// An app whose windows all float has none in the listing.
+    @Test
+    func aFloatingWindowIsFoundWithoutANormalOne() throws {
+        let byPID = try WindowTarget.findWindow(
+            in: testWindows, onScreen: openPanels, frontToBack: [9, 42891, 42890],
+            reachable: { [9, 42890].contains($0.windowID) }, pid: 60
+        )
+        let byApp = try WindowTarget.findWindow(
+            in: testWindows, runningApps: [clip], onScreen: openPanels, frontToBack: [9, 42891, 42890],
+            reachable: { [9, 42890].contains($0.windowID) }, app: "Clip"
+        )
+        #expect(byPID.windowID == 42890 && byPID.pid == 60)
+        #expect(byApp.windowID == 42890 && byApp.pid == 60)
+    }
+
+    /// Only a status item on screen, or an app that doesn't answer: the whole app, as before.
+    @Test(arguments: [false, nil])
+    func anAppWithoutAWindowToReadIsTheTarget(reachable: Bool?) throws {
+        let result = try WindowTarget.findWindow(
+            in: testWindows, runningApps: [clip], onScreen: openPanels, frontToBack: [42891, 42890],
+            reachable: { _ in reachable }, app: "Clip"
+        )
+        #expect(result.windowID == 0 && result.pid == 60)
+    }
+
     @Test
     func aNormalWindowOnScreenWinsOverAPanelInFront() throws {
         let normal = WindowInfo(

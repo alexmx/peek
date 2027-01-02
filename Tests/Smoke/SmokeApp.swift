@@ -4,7 +4,8 @@ import SwiftUI
 // The app `smoke.py` drives with `peek run`. Each button sets up one scenario. It has no
 // menus, so a keystroke that reaches it by mistake can't close or quit anything.
 //
-// Usage: SmokeApp <log file>. The log gets "pid <n>" at launch, "pressed <n>" per press of
+// Usage: SmokeApp <log file> [floating]. With `floating` its window floats above normal ones, as a
+// small utility's does. The log gets "pid <n>" at launch, "pressed <n>" per press of
 // Count, "removed" when the sheet's alert is confirmed, "chose <window|sheet|alert>" per press of
 // the "Choose…" button there, "vanished <n>" per press of a Vanish button and "key <characters>"
 // per key pressed,
@@ -42,6 +43,7 @@ final class SmokeApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         window = makeWindow(title: "SmokeApp", x: 120)
+        if CommandLine.arguments.contains("floating") { window.level = .floating }
         let buttons: [(String, Selector)] = [
             ("Count", #selector(count)), ("Show Later", #selector(showLater)),
             ("Remove Me", #selector(removeMe(_:))), ("Open Window", #selector(openWindow)),

@@ -78,10 +78,10 @@ class Smoke:
             time.sleep(0.1)
         raise AssertionError(name + " didn't start")
 
-    def launch(self, unbundled=False):
+    def launch(self, unbundled=False, floating=False):
         """Start a fresh SmokeApp and return its pid and log path. It comes to the front, unless
         `unbundled`: then it runs as a bare executable outside the app bundle, as a quick build
-        does, and stays behind."""
+        does, and stays behind. Its window floats above normal ones if `floating`."""
         log = os.path.join(self.work, "log-%d" % len(self.pids))
         if unbundled:
             bare = os.path.join(self.work, "SmokeAppBare")
@@ -89,7 +89,7 @@ class Smoke:
                 shutil.copy(os.path.join(self.bundle, "Contents", "MacOS", "SmokeApp"), bare)
             subprocess.Popen([bare, log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            subprocess.run(["open", "-n", self.bundle, "--args", log], check=True)
+            subprocess.run(["open", "-n", self.bundle, "--args", log] + (["floating"] if floating else []), check=True)
         pid = self.wait_for_pid(log, "SmokeApp")
         for _ in range(50):
             found = subprocess.run(
@@ -470,6 +470,40 @@ def the_front_sheet_wins_among_equal_labels(smoke):
     check(code == 0, "the alert didn't open", report)
     action()
     check_chosen("window", "sheet", "sheet", "alert")
+
+
+def a_floating_window_is_found_by_pid(smoke):
+    """An app whose only window floats has no normal window. By pid, its window must still be
+    captured, and the sheet on it must win over the content under it."""
+    pid, log = smoke.launch(floating=True)
+    output = os.path.join(smoke.work, "floating.png")
+
+    def check_captured(when):
+        result = subprocess.run(
+            [smoke.peek, "capture", "--pid", str(pid), "--output", output], capture_output=True, text=True
+        )
+        check(result.returncode == 0 and os.path.getsize(output) > 0, when + ": " + result.stderr.strip())
+        os.remove(output)
+
+    check_captured("without a sheet")
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Open Sheet"), expect(role="Button", title="Remove Item…")
+    ]})
+    check(code == 0, "the sheet didn't open", report)
+    check_captured("with a sheet")
+
+    action = subprocess.run(
+        [smoke.peek, "action", "--pid", str(pid), "--do", "Press", "--title", "Choose…"],
+        capture_output=True, text=True,
+    )
+    check(action.returncode == 0, "action failed: " + action.stderr.strip())
+    code, report, _ = smoke.run({"pid": pid, "steps": [
+        press("Choose…"), {"do": "click", "role": "Button", "title": "Choose…"}
+    ]})
+    check(code == 0, "the run failed", report)
+    time.sleep(0.3)
+    chosen = [line for line in read_lines(log) if line.startswith("chose ")]
+    check(chosen == ["chose sheet"] * 3, "pressed: %s" % chosen)
 
 
 def clicks_by_window_id_reach_its_sheets(smoke):
@@ -968,6 +1002,7 @@ SCENARIOS = [
     key_and_type_name_the_receiver,
     an_alert_on_a_sheet_is_reached,
     the_front_sheet_wins_among_equal_labels,
+    a_floating_window_is_found_by_pid,
     clicks_by_window_id_reach_its_sheets,
     a_press_that_removes_its_button_may_have_worked,
     the_focused_element_is_reported,

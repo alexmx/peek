@@ -35,7 +35,7 @@ All UI commands accept one of: `--app NAME` (case-insensitive substring), `--pid
 
 For coordinate ops (`click`/`drag`/`scroll`) with a target set, peek verifies the point lands on that app/window — it raises an occluded target window, or errors `(x, y) is over '<OtherApp>'` if the coordinates are stale or over another window. On that error, re-read frames with `peek find` (windows move/resize) or pass a specific `<window-id>` for multi-window apps.
 
-**Window-less apps** (Dock, Control Center, status-menu helpers): `--app NAME` or `--pid` scopes `find`/`tree`/`action` to the AXApplication root. Not in plain `peek apps` — go straight to `peek find --app Dock --role AXDockItem` (`peek apps --include-panels` does list the ones owning panels/status items).
+**Window-less apps** (Dock, Control Center, status-menu helpers): `--app NAME` or `--pid` scopes `find`/`tree`/`action` to the AXApplication root. An app with no normal window but an open panel or floating window resolves to that one, for `capture` too. Not in plain `peek apps` — go straight to `peek find --app Dock --role AXDockItem` (`peek apps --include-panels` does list the ones owning panels/status items).
 
 **Spotlight (macOS 27)** is a panel of `Siri AI.app` (`com.apple.campo`), not a Spotlight process — `peek find --app Siri` / `peek tree --app Siri` read it while it's open. It closes on focus loss: open it and read it back to back. Any other overlay you can't name: `peek move` over it and use `owner.pid`.
 
@@ -189,7 +189,7 @@ Many apps persist state across launches — plan an explicit reset (clear button
 
 `-o PATH` for output (default `/tmp/peek/window_<id>.png`). Crop with `--x --y --width --height` in **window-relative** points (subtract the window's frame origin from screen coords).
 
-**Menu-bar panels (MenuBarExtra):** don't capture by `--app` — open the panel once, get its window ID from `peek apps --include-panels` (layer 101), and capture by that explicit ID. The panel's backing store persists after it dismisses, so the capture works even once it's closed (no racing the dismiss; content reflects the last open state). A `noCapturableWindow` error on `--app`/`--pid` means the app has no standard windows — this panel flow is the fix.
+**Menu-bar panels (MenuBarExtra):** `--app`/`--pid` captures a panel only while it's open. To capture it at any time, open it once, get its window ID from `peek apps --include-panels` (layer 101), and capture by that explicit ID. The panel's backing store persists after it dismisses, so the capture works even once it's closed (no racing the dismiss; content reflects the last open state). A `noCapturableWindow` error on `--app`/`--pid` means the app has no standard window and no panel open — this panel flow is the fix.
 
 ### `peek doctor` — check permissions
 

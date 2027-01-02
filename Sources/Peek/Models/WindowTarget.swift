@@ -182,8 +182,9 @@ struct WindowTarget: ParsableArguments {
 
     /// Find a window from a list based on search criteria.
     ///
-    /// If the targeted app exists but exposes no AXWindow (Dock, Control Center,
-    /// Notification Center, window-less menu-bar apps), returns a sentinel
+    /// If no normal window matches, it's the app's `frontmostPanel`, e.g. a window that floats.
+    /// If the app exists but has none either (Dock, Control Center, Notification Center,
+    /// menu-bar apps with no panel open), returns a sentinel
     /// `Resolved(windowID: 0, pid:)` so the caller can scope to the AXApplication
     /// root — see `AccessibilityManager.resolveWindow` for the read side of this
     /// contract. Explicit `windowID` lookups never fall back to that sentinel; only
@@ -217,7 +218,10 @@ struct WindowTarget: ParsableArguments {
                 return Resolved(windowID: window.windowID, pid: window.pid)
             }
             if let running = AppManager.bestMatch(app, in: runningApps, windowOwners: windowOwners()) {
-                return Resolved(windowID: 0, pid: running.pid)
+                let panel = frontmostPanel(
+                    of: running.pid, onScreen: onScreen(), frontToBack: frontToBack(), reachable: reachable
+                )
+                return Resolved(windowID: panel?.windowID ?? 0, pid: running.pid)
             }
             throw ValidationError("No window found for app '\(app)'. Run 'peek apps' to see available apps.")
         }
@@ -227,6 +231,11 @@ struct WindowTarget: ParsableArguments {
                 matching, onScreen: onScreen, frontToBack: frontToBack(), reachable: reachable
             ) {
                 return Resolved(windowID: window.windowID, pid: window.pid)
+            }
+            if let panel = frontmostPanel(
+                of: pid, onScreen: onScreen(), frontToBack: frontToBack(), reachable: reachable
+            ) {
+                return Resolved(windowID: panel.windowID, pid: pid)
             }
             if AppManager.application(pid: pid) != nil {
                 return Resolved(windowID: 0, pid: pid)
@@ -244,9 +253,7 @@ struct WindowTarget: ParsableArguments {
     /// (on-screen window IDs).
     ///
     /// With no match on screen, the first one can be a window the app closed but kept in
-    /// memory, so the same app's frontmost panel comes before it: `onScreen` has the windows
-    /// the listing drops (panels, small windows). It must be one accessibility reaches, which
-    /// a status item isn't. Its layer doesn't tell: a launcher's panel can share it.
+    /// memory, so the same app's `frontmostPanel` comes before it.
     ///
     /// A window `reachable` says accessibility can't reach is passed over for the next one:
     /// macOS 27 draws an alert sheet in an on-screen window with no accessibility element, in
@@ -260,16 +267,30 @@ struct WindowTarget: ParsableArguments {
         reachable: (WindowInfo) -> Bool?
     ) -> WindowInfo? {
         guard let fallback = matching.first(where: { $0.isOnScreen }) ?? matching.first else { return nil }
-        func ordered(_ windows: [WindowInfo]) -> [WindowInfo] {
-            let byID = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-            return frontToBack.compactMap { byID[$0] }
-        }
-        let normal = ordered(matching)
+        let normal = ordered(matching, frontToBack: frontToBack)
         if let front = normal.first {
             return firstReachable(normal, reachable: reachable) ?? front
         }
-        let panels = ordered(onScreen().filter { $0.pid == fallback.pid })
-        return firstReachable(panels, reachable: reachable) ?? fallback
+        return frontmostPanel(
+            of: fallback.pid, onScreen: onScreen(), frontToBack: frontToBack, reachable: reachable
+        ) ?? fallback
+    }
+
+    /// The app's frontmost window among those the listing drops (panels, small windows, windows
+    /// that float), all in `onScreen`. It must be one accessibility reaches, which a status item
+    /// isn't. Its layer doesn't tell: a launcher's panel can share it.
+    private static func frontmostPanel(
+        of pid: pid_t,
+        onScreen: [WindowInfo],
+        frontToBack: [CGWindowID],
+        reachable: (WindowInfo) -> Bool?
+    ) -> WindowInfo? {
+        firstReachable(ordered(onScreen.filter { $0.pid == pid }, frontToBack: frontToBack), reachable: reachable)
+    }
+
+    private static func ordered(_ windows: [WindowInfo], frontToBack: [CGWindowID]) -> [WindowInfo] {
+        let byID = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+        return frontToBack.compactMap { byID[$0] }
     }
 
     /// Nil when there is none, or `reachable` can't tell before one is found.
